@@ -291,7 +291,7 @@ main.app-shell{width:min(1500px,100%);margin:0 auto;padding:18px 22px 24px}
 
       <div id="setup">
         <p class="wide-control">Opponent<select class="act" id="bot-profile" aria-label="Choose AI opponent">
-          <option value="classic" selected>Soro Classic · Balanced</option>
+          <option value="max">Titan Max · 3000</option><option value="classic" selected>Soro Classic · Balanced</option>
           <option value="tactician">Soro Tactician · Tactical</option>
           <option value="guardian">Soro Guardian · Defensive</option>
           <option value="strategist">Soro Strategist · Positional</option>
@@ -481,6 +481,7 @@ function nega(d,a,b){
   return a;
 }
 const BOT_PROFILES={
+ max:{name:'Titan Max',desc:'Full power',style:'balanced'},
  classic:{name:'Soro Classic',desc:'Balanced play · calm and consistent',style:'balanced'},
  tactician:{name:'Soro Tactician',desc:'Looks for checks, captures and tactics',style:'tactical'},
  guardian:{name:'Soro Guardian',desc:'Prefers solid and safe positions',style:'defensive'},
@@ -1300,7 +1301,7 @@ document.querySelector('.control-column').prepend(open);
 </style>
 <script>
 (()=>{
-const list=[['wildcard','🐣','Little Koko',250,'I just hatched. Be nice!'],['coach','👩‍🏫','Teacher Salma',600,'Let us learn together.'],['classic','👷','Engineer Adam',1000,'I build my attack step by step.'],['guardian','🛡️','Guard Omar',1400,'You shall not pass!'],['tactician','🥷','Ninja Lina',1800,'Watch your pieces...'],['endgame','🧭','Captain Zed',2200,'I win long journeys.'],['strategist','🧠','Genius Nova',2800,'I already see your plan.']];
+const list=[['wildcard','🥚','Little Koko',250,'I just hatched. Be nice!'],['coach','📚','Teacher Salma',600,'Let us learn together.'],['classic','⛑️','Engineer Adam',1000,'I build my attack step by step.'],['guardian','🛡️','Guard Omar',1400,'You shall not pass!'],['tactician','⚔️','Ninja Lina',1800,'Watch your pieces...'],['endgame','🧭','Captain Zed',2200,'I win long journeys.'],['strategist','💡','Genius Nova',2800,'I already see your plan.'],['max','🔥','Titan Max',3000,'Full power. Good luck.']];
 const panel=document.getElementById('bot-panel'),grid=document.createElement('div');grid.id='bots';
 list.forEach(([key,icon,name,elo,line])=>{
   BOT_PROFILES[key].name=name;BOT_PROFILES[key].desc=line;
@@ -1316,5 +1317,19 @@ grid.classList.toggle('view-hidden',panel.classList.contains('view-hidden'));
 syncElo(1000);syncBotCard();
 })();
 </script>
+<style>
+.bot-avatar,#coach svg{display:none!important}
+#board,#hpb{border-radius:0!important}
+#board button,#hpb button{border-radius:0!important}
+.board-column{max-width:480px!important}
+#board{width:min(100%,calc(100vh - 230px))!important;max-width:480px!important;margin:0 auto!important}
+#hpb{width:min(92vw,calc(100vh - 290px),440px)!important}
+.pl,.board-caption,.board-tools{width:100%;max-width:480px;margin-inline:auto}
+#login.act{display:inline-flex;align-items:center;gap:10px;background:#fff!important;color:#1f1f1f!important;border:0;border-radius:24px;padding:11px 20px;font-weight:700;box-shadow:0 3px 12px #0005}
+#login.act::before{content:"G";font:900 1.15rem system-ui,sans-serif;color:#4285f4}
+#board em[data-t="Brilliant"]{background:#1bc7d9}#board em[data-t="Best"]{background:#5fa832}#board em[data-t="Good"]{background:#7d9a6a}
+#board em[data-t="Inaccuracy"]{background:#f2c230;color:#231a00}#board em[data-t="Mistake"]{background:#ee8b2d}#board em[data-t="Blunder"]{background:#d93a34}
+.tag-brilliant{color:#35e0f0!important}.tag-best{color:#8ddc4a!important}.tag-good{color:#a9c79a!important}.tag-inaccuracy{color:#ffd34d!important}.tag-mistake{color:#ff9f45!important}.tag-blunder{color:#ff6257!important}
+</style>
 </body>
 </html>
