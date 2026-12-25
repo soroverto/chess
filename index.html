@@ -56,11 +56,35 @@ h1{margin:0 0 4px;font-size:1.6rem}
 #board em:empty{display:none}
 #rep:empty{display:none}
 .act{font:inherit;padding:10px 16px;margin-right:8px;border:2px solid var(--ink);border-radius:6px;background:none;color:var(--ink);cursor:pointer}
+
+:root{--bg:#1f2124!important;--ink:#f1f1ee!important;color-scheme:dark!important}
+main{max-width:980px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-content:start}
+main>*{grid-column:1/-1;margin:0}
+#clk{display:none}
+.pl{display:flex;justify-content:space-between;align-items:center;font-weight:700}
+.pl b{font:700 1.4rem ui-monospace,monospace;background:#111315;border-radius:6px;padding:4px 12px}
+.pl b:empty{display:none}
+.act,#setup select{background:#33363b;border:0;border-radius:8px;color:var(--ink);box-shadow:0 3px 0 #141517;margin:0}
+#go.act{background:#5a9e3f;color:#fff}
+#setup,#log,#rep{background:#2a2c30;border-radius:12px}
+#log,#rep:not(:empty){padding:10px}
+@media(min-width:820px){
+main{grid-template-columns:minmax(0,min(520px,calc(100vh - 200px))) repeat(3,minmax(0,1fr));column-gap:8px;grid-auto-flow:row dense}
+main>*{grid-column:2/-1}
+#top,#board,#bot{grid-column:1}
+#top{grid-row:2}#board{grid-row:3/span 9;align-self:start}#bot{grid-row:12}
+h1{grid-column:1/-1!important;grid-row:1}
+}
+#undo,#redo,#new{grid-column:auto}
+@media(min-width:820px){#undo{grid-column:2}#redo{grid-column:3}#new{grid-column:4}}
+#board{width:100%;max-width:min(100%,calc(100vh - 200px));justify-self:center}
+#board svg{width:85%}
 </style>
 </head>
 <body>
 <main>
 <h1>Chess</h1>
+<div id="acc"><button class="act" id="login" disabled>Sign in with Google</button> <span id="who" role="status"></span></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><linearGradient id="gw" x2="1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#cfc8b6"/></linearGradient><linearGradient id="gb" x2="1" y2="1"><stop stop-color="#5a6070"/><stop offset="1" stop-color="#14161b"/></linearGradient></svg>
 <div id="coach"><h2>Play against the coach</h2><svg viewBox="0 0 100 100" role="img" aria-label="Soroverto"><circle cx="50" cy="50" r="50" fill="#5593ee"/><path d="M14 92c4-22 68-22 72 0q-36 16-72 0z" fill="#1d2a44"/><circle cx="50" cy="46" r="24" fill="#d9a07a"/><path d="M25 44c-4-36 56-36 50 0-6-18-42-18-50 0z" fill="#2a1c17"/><path d="M30 54c4 30 36 30 40 0-10 10-30 10-40 0z" fill="#2a1c17"/></svg><div><b>Soroverto</b><span id="say"></span></div></div>
 <div id="setup">
@@ -70,7 +94,9 @@ h1{margin:0 0 4px;font-size:1.6rem}
 </div>
 <p id="st" role="status"></p>
 <div id="clk" translate="no" class="notranslate" dir="ltr"></div>
+<div class="pl notranslate" translate="no" dir="ltr" id="top"><span></span><b></b></div>
 <div id="board" translate="no" class="notranslate" dir="ltr"></div>
+<div class="pl notranslate" translate="no" dir="ltr" id="bot"><span></span><b></b></div>
 <button class="act" id="undo" aria-label="Back">◀</button>
 <button class="act" id="redo" aria-label="Forward">▶</button>
 <button class="act" id="new">New game</button>
@@ -92,7 +118,7 @@ const BASE='<path d="M14 35h17l3 3H11z"/><rect x="9" y="38" width="27" height="4
 let sel=null,t,me='w',ready=false,busy=false,rv=null,flag=null,total=0,rem={w:0,b:0},tick=Date.now();
 const $=id=>document.getElementById(id),over=()=>!!flag||g.game_over();
 const fmt=s=>Math.floor(Math.ceil(s)/60)+':'+String(Math.ceil(s)%60).padStart(2,'0');
-function clocks(){$('clk').textContent=ready&&total?'You '+fmt(rem[me])+'  |  Soroverto '+fmt(rem[me==='w'?'b':'w']):''}
+function clocks(){[['top','Soroverto',me==='w'?'b':'w'],['bot','You',me]].forEach(([id,n,c])=>{const[a,b]=$(id).children;a.textContent=n;b.textContent=ready&&total?fmt(rem[c]):''})}
 const V={p:1,n:3,b:3.2,r:5,q:9,k:0};
 function nega(d,a,b){
   const ms=g.moves();
@@ -263,6 +289,24 @@ setInterval(()=>{
   clocks();
 },200);
 draw();
+</script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+(()=>{
+const btn=document.getElementById('login'),who=document.getElementById('who');
+if(!window.firebase){who.textContent='Accounts are unavailable.';return}
+firebase.initializeApp({apiKey:"AIzaSyDeFTLry8DjQlHYP33tM8FcNnUSC9tVYHo",authDomain:"sorochess.firebaseapp.com",projectId:"sorochess",storageBucket:"sorochess.firebasestorage.app",messagingSenderId:"772683563410",appId:"1:772683563410:web:e0a76ac2b2249a2f6c414b"});
+const auth=firebase.auth(),db=firebase.firestore();
+btn.disabled=false;
+btn.onclick=()=>auth.currentUser?auth.signOut():auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>who.textContent='Sign-in failed: '+e.code);
+auth.onAuthStateChanged(u=>{
+  btn.textContent=u?'Sign out':'Sign in with Google';
+  who.textContent=u?u.displayName:'';
+  if(u)db.collection('users').doc(u.uid).set({name:u.displayName,lastSeen:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}).catch(e=>who.textContent=u.displayName+' (not saved: '+e.code+')');
+});
+})();
 </script>
 </body>
 </html>
