@@ -84,7 +84,7 @@ h1{grid-column:1/-1!important;grid-row:1}
 <body>
 <main>
 <h1>Chess</h1>
-<div id="acc"><button class="act" id="login" disabled>Sign in with Google</button> <span id="who" role="status"></span></div>
+<div id="acc"><button class="act" id="login" disabled>Sign in with Google</button> <span id="who" role="status"></span> <button class="act" id="mk" hidden>Create online game</button><p id="room" role="status"></p></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><linearGradient id="gw" x2="1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#cfc8b6"/></linearGradient><linearGradient id="gb" x2="1" y2="1"><stop stop-color="#5a6070"/><stop offset="1" stop-color="#14161b"/></linearGradient></svg>
 <div id="coach"><h2>Play against the coach</h2><svg viewBox="0 0 100 100" role="img" aria-label="Soroverto"><circle cx="50" cy="50" r="50" fill="#5593ee"/><path d="M14 92c4-22 68-22 72 0q-36 16-72 0z" fill="#1d2a44"/><circle cx="50" cy="46" r="24" fill="#d9a07a"/><path d="M25 44c-4-36 56-36 50 0-6-18-42-18-50 0z" fill="#2a1c17"/><path d="M30 54c4 30 36 30 40 0-10 10-30 10-40 0z" fill="#2a1c17"/></svg><div><b>Soroverto</b><span id="say"></span></div></div>
 <div id="setup">
@@ -115,10 +115,10 @@ b:'<path d="M17 35c3-4 4-7 4-10h3c0 3 1 6 4 10z"/><path d="M22.5 7c11 8 8 14 4 1
 q:'<path d="M15 35l3-13-8-12 8 6 4.5-11 4.5 11 8-6-8 12 3 13z"/><rect x="15" y="22" width="15" height="3" rx="1.5"/><circle cx="10" cy="9" r="2"/><circle cx="22.5" cy="4" r="2"/><circle cx="35" cy="9" r="2"/>',
 k:'<path d="M16 35l3-13h7l3 13z"/><path d="M19 12c-2-9 9-9 7 0z"/><path d="M14 12h17l-4 10h-9z"/><rect x="15" y="22" width="15" height="3" rx="1.5"/>'};
 const BASE='<path d="M14 35h17l3 3H11z"/><rect x="9" y="38" width="27" height="4" rx="1.5"/>';
-let sel=null,t,me='w',ready=false,busy=false,rv=null,flag=null,total=0,rem={w:0,b:0},tick=Date.now();
+let online=null,opp='',sel=null,t,me='w',ready=false,busy=false,rv=null,flag=null,total=0,rem={w:0,b:0},tick=Date.now();
 const $=id=>document.getElementById(id),over=()=>!!flag||g.game_over();
 const fmt=s=>Math.floor(Math.ceil(s)/60)+':'+String(Math.ceil(s)%60).padStart(2,'0');
-function clocks(){[['top','Soroverto',me==='w'?'b':'w'],['bot','You',me]].forEach(([id,n,c])=>{const[a,b]=$(id).children;a.textContent=n;b.textContent=ready&&total?fmt(rem[c]):''})}
+function clocks(){[['top',online?opp:'Soroverto',me==='w'?'b':'w'],['bot','You',me]].forEach(([id,n,c])=>{const[a,b]=$(id).children;a.textContent=n;b.textContent=ready&&total?fmt(rem[c]):''})}
 const V={p:1,n:3,b:3.2,r:5,q:9,k:0};
 function nega(d,a,b){
   const ms=g.moves();
@@ -128,7 +128,7 @@ function nega(d,a,b){
   return a;
 }
 function ai(){
-  if(!ready||flag)return;
+  if(online||!ready||flag)return;
   let best=-1e9,pick;
   for(const m of g.moves().sort(()=>Math.random()-.5)){
     g.move(m);const s=-nega(1,-1e9,-best);g.undo();
@@ -175,7 +175,7 @@ function draw(){
 let redo=[],drag=null;
 function press(sq){
   if(rv||!ready||flag||g.turn()!==me)return false;
-  if(sel&&g.move({from:sel,to:sq,promotion:'q'})){sel=null;redo=[];draw();t=setTimeout(ai,1000);return false}
+  if(sel&&g.move({from:sel,to:sq,promotion:'q'})){sel=null;redo=[];draw();if(online)online();else t=setTimeout(ai,1000);return false}
   const p=g.get(sq);
   sel=p&&p.color===me?sq:null;
   draw();
@@ -202,6 +202,7 @@ addEventListener('pointerup',e=>{
 addEventListener('pointercancel',drop);
 document.getElementById('undo').onclick=()=>{
   if(rv)return go(-1);
+  if(online)return;
   if(!ready||flag)return;
   clearTimeout(t);
   if(!g.history({verbose:true}).some(m=>m.color===me))return;
@@ -212,6 +213,7 @@ document.getElementById('undo').onclick=()=>{
 };
 document.getElementById('redo').onclick=()=>{
   if(rv)return go(1);
+  if(online)return;
   const group=redo.pop();
   if(!group||!ready||flag)return;
   clearTimeout(t);
@@ -305,6 +307,42 @@ auth.onAuthStateChanged(u=>{
   btn.textContent=u?'Sign out':'Sign in with Google';
   who.textContent=u?u.displayName:'';
   if(u)db.collection('users').doc(u.uid).set({name:u.displayName,lastSeen:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}).catch(e=>who.textContent=u.displayName+' (not saved: '+e.code+')');
+});
+})();
+</script>
+<script>
+(()=>{
+if(!window.firebase||!firebase.apps.length)return;
+const auth=firebase.auth(),db=firebase.firestore(),room=$('room'),mk=$('mk');
+let stop=null,id=new URLSearchParams(location.search).get('g');
+const fail=e=>room.textContent='Online error: '+e.code;
+function leave(){if(stop)stop();stop=null;online=null;opp='';room.textContent='';if(id){id=null;history.replaceState(null,'',location.pathname)}}
+['go','new'].forEach(k=>{const old=$(k).onclick;$(k).onclick=()=>{leave();old()}});
+function join(){
+  const u=auth.currentUser,ref=db.collection('games').doc(id);
+  clearTimeout(t);$('setup').hidden=true;ready=false;
+  if(stop)stop();
+  stop=ref.onSnapshot(snap=>{
+    const d=snap.data();
+    if(!d){room.textContent='Game not found.';return}
+    if(d.white!==u.uid&&!d.black){ref.update({black:u.uid,blackName:u.displayName}).catch(fail);return}
+    if(d.white!==u.uid&&d.black!==u.uid){room.textContent='This game already has two players.';return}
+    me=d.white===u.uid?'w':'b';
+    opp=(me==='w'?d.blackName:d.whiteName)||'Waiting…';
+    online=()=>ref.update({moves:g.history({verbose:true}).map(m=>({from:m.from,to:m.to}))}).catch(fail);
+    g.reset();d.moves.forEach(m=>g.move({from:m.from,to:m.to,promotion:'q'}));
+    ready=!!d.black;total=0;flag=null;rv=null;redo=[];sel=null;drop();draw();
+    room.textContent=d.black?'Online game against '+opp:'Send this link to your friend: '+location.origin+location.pathname+'?g='+id;
+  },fail);
+}
+mk.onclick=()=>{
+  const u=auth.currentUser,ref=db.collection('games').doc();
+  ref.set({white:u.uid,whiteName:u.displayName,black:null,blackName:null,moves:[]}).then(()=>{id=ref.id;history.replaceState(null,'','?g='+id);join()}).catch(fail);
+};
+auth.onAuthStateChanged(u=>{
+  mk.hidden=!u;
+  if(!u){if(stop){stop();stop=null}if(id)room.textContent='Sign in to join this game.';return}
+  if(id)join();
 });
 })();
 </script>
