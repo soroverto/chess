@@ -1228,10 +1228,11 @@ body{background:linear-gradient(135deg,#1b2a6b,#4a2377 50%,#0f6b6b)}
 #hp-msg{font-size:1.2rem;font-weight:800;min-height:1.5em}
 </style>
 <div id="hp" hidden role="dialog" aria-label="Hard puzzles">
+<button class="act" id="hp-home" type="button" style="position:sticky;top:0;float:left;z-index:2;background:#ffc93c;color:#231600;font-weight:900">🏠 Home</button>
 <h2>🔥 Hard puzzles</h2>
 <p id="hp-info"></p><div id="hpb"></div><p id="hp-msg" role="status"></p>
 <button class="act" id="hp-next">Skip</button> <button class="act" id="hp-hint">Hint</button> <button class="act" id="hp-close">Close</button>
-<p><small>Puzzles from lichess.org</small></p>
+
 </div>
 <script>
 (()=>{
@@ -1269,7 +1270,7 @@ async function next(){
   const n=++token;lock=true;msg.textContent='Loading…';
   try{
     const res=await fetch('https://lichess.org/api/puzzle/next?difficulty=hardest');
-    if(!res.ok)throw Error(res.status===429?'Too many requests. Wait a minute.':'Lichess error '+res.status);
+    if(!res.ok)throw Error(res.status===429?'Too many requests. Wait a minute.':'Puzzle server error '+res.status);
     const d=await res.json();
     if(n!==token)return;
     if(seen.has(d.puzzle.id)&&seen.size<500){seen.add(d.puzzle.id+'x');setTimeout(()=>{if(n===token)next()},1500);return}
@@ -1285,9 +1286,34 @@ async function next(){
 q('hp-next').onclick=next;
 q('hp-hint').onclick=()=>{if(!lock)paint(sol[step].slice(0,2),'sel')};
 q('hp-close').onclick=()=>{token++;box.hidden=true};
+q('hp-home').onclick=()=>{q('hp-close').onclick();document.querySelector('.side-nav a[data-nav="play"]')?.click();scrollTo(0,0)};
 const open=document.createElement('button');open.id='hp-open';open.className='act';open.type='button';open.textContent='🔥 Hard puzzles';
 open.onclick=()=>{box.hidden=false;next()};
 document.querySelector('.control-column').prepend(open);
+})();
+</script>
+<style>
+#bots{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#bots button{border:2px solid #6c7cff55;border-radius:14px;background:#273472;color:#fff;padding:10px 4px;font-weight:800}
+#bots button span{display:block;font-size:2rem}#bots button small{display:block;color:#ffd93d}
+#bots button[aria-pressed="true"]{border-color:#a6f04a;background:#35508f}
+</style>
+<script>
+(()=>{
+const list=[['wildcard','🐣','Little Koko',250,'I just hatched. Be nice!'],['coach','👩‍🏫','Teacher Salma',600,'Let us learn together.'],['classic','👷','Engineer Adam',1000,'I build my attack step by step.'],['guardian','🛡️','Guard Omar',1400,'You shall not pass!'],['tactician','🥷','Ninja Lina',1800,'Watch your pieces...'],['endgame','🧭','Captain Zed',2200,'I win long journeys.'],['strategist','🧠','Genius Nova',2800,'I already see your plan.']];
+const panel=document.getElementById('bot-panel'),grid=document.createElement('div');grid.id='bots';
+list.forEach(([key,icon,name,elo,line])=>{
+  BOT_PROFILES[key].name=name;BOT_PROFILES[key].desc=line;
+  document.querySelector('#bot-profile option[value="'+key+'"]').textContent=name+' · '+elo;
+  const b=document.createElement('button');b.type='button';b.setAttribute('aria-pressed',key==='classic');
+  b.innerHTML='<span>'+icon+'</span>'+name+'<small>'+elo+' Elo</small>';
+  b.onclick=()=>{[...grid.children].forEach(x=>x.setAttribute('aria-pressed',x===b));document.getElementById('bot-profile').value=key;syncElo(elo);syncBotCard();document.getElementById('say').textContent=name+': “'+line+'”'};
+  grid.append(b);
+});
+panel.after(grid);
+new MutationObserver(()=>grid.classList.toggle('view-hidden',panel.classList.contains('view-hidden'))).observe(panel,{attributes:true});
+grid.classList.toggle('view-hidden',panel.classList.contains('view-hidden'));
+syncElo(1000);syncBotCard();
 })();
 </script>
 </body>
