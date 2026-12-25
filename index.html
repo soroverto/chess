@@ -79,6 +79,12 @@ h1{grid-column:1/-1!important;grid-row:1}
 @media(min-width:820px){#undo{grid-column:2}#redo{grid-column:3}#new{grid-column:4}}
 #board{width:100%;max-width:min(100%,calc(100vh - 200px));justify-self:center}
 #board svg{width:85%}
+#evbar{height:14px;background:#111;border:1px solid #888;border-radius:7px;overflow:hidden;margin:8px 0}
+#evb{display:block;height:100%;width:50%;background:#fff;transition:width .3s}
+#graph{width:100%;height:90px;border-radius:8px}
+#rep table{width:100%;border-collapse:collapse;margin-top:8px}
+#rep td{padding:5px 4px;border-bottom:1px solid #8884;text-align:center}
+#rep td:first-child{text-align:left}
 </style>
 </head>
 <body>
@@ -243,11 +249,11 @@ function fast(b){return g.moves().some(x=>x.endsWith('#'))?999:quiet(-1e9,b)}
 document.getElementById('an').onclick=async()=>{
   const h=g.history({verbose:true}),rep=document.getElementById('rep');
   const lock=on=>['board','undo','redo','new','an'].forEach(id=>document.getElementById(id).inert=on);
-  const out=[],count={};
+  const out=[],count={w:{},b:{}},acc={w:[],b:[]};
   busy=true;lock(true);g.reset();
   for(const [i,m] of h.entries()){
     const mv={from:m.from,to:m.to,promotion:'q'};
-    if(m.color===me){
+    {
       rep.textContent='Analysing… '+(Math.floor(i/2)+1);
       await new Promise(r=>setTimeout(r,0));
       let best=-1e9,bm='';
@@ -257,12 +263,24 @@ document.getElementById('an').onclick=async()=>{
       const loss=best-(-look(-1e9,1e9));
       const sac=V[m.piece]-(V[m.captured]||0)>=2&&g.moves({verbose:true}).some(x=>x.to===m.to);
       const tag=loss<0.1?(sac?'Brilliant !!':'Best move ★'):loss<0.6?'Good move':loss<1.5?'Inaccuracy ?!':loss<3?'Mistake ?':'Blunder ??';
-      count[tag]=(count[tag]||0)+1;
-      out[i]={to:m.to,icon:tag==='Good move'?'✓':tag.split(' ').pop(),text:m.san+': '+tag+(loss<0.6?'':'. Better was: '+bm)};
-    }else{g.move(mv);out[i]={to:m.to,icon:'',text:'Soroverto played '+m.san}}
+      const c=m.color,pl=best-loss,win=v=>100/(1+Math.exp(-.37*v));
+      count[c][tag]=(count[c][tag]||0)+1;
+      acc[c].push(Math.max(0,Math.min(100,103.17*Math.exp(-.0435*Math.max(0,win(best)-win(pl)))-3.17)));
+      out[i]={to:m.to,icon:tag==='Good move'?'✓':tag.split(' ').pop(),text:m.san+': '+tag+(loss<0.6?'':'. Better was: '+bm),ev:Math.max(-10,Math.min(10,c==='w'?pl:-pl))};
+    }
   }
-  const bad=count['Blunder ??']||0;
-  rep.textContent='🧔 Soroverto: '+(bad?'You made '+bad+' blunder(s). Before each move, check what is attacked.':'Great, no blunders!')+' — '+Object.entries(count).map(([k,n])=>k+' ×'+n).join(', ');
+  const name=c=>c===me?'You':(online?opp:'Soroverto');
+  const avg=c=>acc[c].length?(acc[c].reduce((x,y)=>x+y,0)/acc[c].length).toFixed(1):'–';
+  rep.textContent='';
+  const tb=document.createElement('table');
+  const row=cells=>{const tr=tb.insertRow();cells.forEach(v=>tr.insertCell().textContent=v)};
+  row(['',name('w')+' (White)',name('b')+' (Black)']);
+  row(['Accuracy',avg('w'),avg('b')]);
+  ['Brilliant !!','Best move ★','Good move','Inaccuracy ?!','Mistake ?','Blunder ??'].forEach(k=>row([k,count.w[k]||0,count.b[k]||0]));
+  const bar=document.createElement('div');bar.id='evbar';bar.innerHTML='<i id="evb"></i>';
+  const pts=out.map((o,i)=>((i+1)*300/out.length).toFixed(1)+','+(40-o.ev*4).toFixed(1)).join(' ');
+  const gr=document.createElement('div');gr.innerHTML='<svg id="graph" viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="Evaluation graph"><rect width="300" height="80" fill="#3a3d42"/><polygon fill="#eee" points="0,80 0,40 '+pts+' 300,80"/><line x1="0" x2="300" y1="40" y2="40" stroke="#888"/></svg>';
+  rep.append(bar,gr,tb);
   const x=document.createElement('button');x.className='act';x.textContent='Close';x.onclick=()=>{go(h.length);rv=null;rep.textContent='';draw()};rep.prepend(x);
   lock(false);busy=false;
   rv={h,moves:out,k:0};go(0);
@@ -272,6 +290,7 @@ function go(d){
   rv.k=Math.max(0,Math.min(rv.h.length,rv.k+d));
   g.reset();rv.h.slice(0,rv.k).forEach(m=>g.move({from:m.from,to:m.to,promotion:'q'}));
   sel=null;draw();
+  const eb=document.getElementById('evb');if(eb)eb.style.width=(100/(1+Math.exp(-.37*(rv.k?rv.moves[rv.k-1].ev:0))))+'%';
 }
 function start(){rv=null;
   clearTimeout(t);g.reset();redo=[];sel=null;
