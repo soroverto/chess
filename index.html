@@ -537,8 +537,8 @@ function initStockfish(){
           if(sfReadyResolve){const r=sfReadyResolve;sfReadyResolve=null;r();}
           if(!settled){settled=true;clearTimeout(timer);resolve(sfWorker);}
         }else if(line.startsWith('info ')){
-          const dm=line.match(/\bdepth (\d+)/),mm=line.match(/\bmultipv (\d+)/),pm=line.match(/\bpv\s+([a-h][1-8][a-h][1-8][qrbn]?)/);
-          if(dm&&pm){const depth=Number(dm[1]),index=mm?Number(mm[1]):1,old=sfPV.get(index);if(!old||depth>=old.depth)sfPV.set(index,{depth,uci:pm[1]});}
+          const dm=line.match(/\bdepth (\d+)/),mm=line.match(/\bmultipv (\d+)/),pm=line.match(/\bpv\s+([a-h][1-8][a-h][1-8][qrbn]?)/),sm=line.match(/\bscore (cp|mate) (-?\d+)/);
+          if(dm&&pm&&sm&&!/(lower|upper)bound/.test(line)){const depth=Number(dm[1]),index=mm?Number(mm[1]):1,old=sfPV.get(index);if(!old||depth>=old.depth)sfPV.set(index,{depth,uci:pm[1],cp:sm[1]==='cp'?+sm[2]:(sm[2]>0?1:-1)*(100000-Math.abs(+sm[2]))});}
         }else if(line.startsWith('bestmove ')){
           if(sfBestResolve){const r=sfBestResolve;sfBestResolve=null;sfBestReject=null;r(line.split(/\s+/)[1]||'');}
         }
@@ -556,43 +556,55 @@ function waitStockfishReady(){
     sfWorker.postMessage('isready');
   });
 }
-function lowEloCandidate(bestMove,elo){
-  const pv=[...sfPV.entries()].sort((a,b)=>a[0]-b[0]).map(x=>x[1].uci).filter(Boolean);
-  const unique=[...new Set(pv)];
-  if(elo>=1320||unique.length<2)return bestMove;
-  const weakness=(1320-elo)/1220;
-  // Use increasingly imperfect MultiPV choices below Stockfish's calibrated Elo floor.
-  const weights=unique.map((_,i)=>Math.pow(weakness*1.15+0.08,i));
-  const sum=weights.reduce((a,b)=>a+b,0);let r=Math.random()*sum;
-  for(let i=0;i<unique.length;i++){r-=weights[i];if(r<=0)return unique[i];}
+// Each level: search depth, largest mistake allowed (centipawns) and thinking time limit (ms).
+// Elo labels are targets, not measured ratings.
+const LEVELS=[[250,4,220,500],[600,6,140,600],[1000,8,90,700],[1400,10,55,800],[1800,12,30,900],[2200,14,15,1100],[2800,18,0,1500],[3000,40,0,2000]];
+function levelFor(elo){return LEVELS.reduce((a,b)=>Math.abs(b[0]-elo)<Math.abs(a[0]-elo)?b:a)}
+// Only moves close to the best one are eligible, so a free piece or a mate is not thrown away.
+function pickMove(bestMove,window){
+  const lines=[...sfPV.values()];
+  if(!window||lines.length<2)return bestMove;
+  const top=Math.max(...lines.map(l=>l.cp)),ok=lines.filter(l=>top-l.cp<=window);
+  const book=bookMove(),moves=g.moves({verbose:true}),style=BOT_PROFILES[$('bot-profile').value]?.style||'balanced';
+  const items=ok.map(l=>{const m=moves.find(x=>x.from+x.to+(x.promotion||'')===l.uci);let w=Math.exp((l.cp-top)*2/window);
+    if(m){w*=Math.exp(Math.max(-1,Math.min(1,botPreference(m,style))));if(m.san===book)w*=6}return{uci:l.uci,w}});
+  let r=Math.random()*items.reduce((a,x)=>a+x.w,0);
+  for(const x of items){r-=x.w;if(r<=0)return x.uci}
   return bestMove;
 }
 async function stockfishMove(fen,elo){
   await initStockfish();
-  const limited=elo>=1320;
+  const [,depth,window,limit]=levelFor(elo);
+  const movetime=total?Math.max(80,Math.min(limit,Math.round(rem[g.turn()]*1000/30))):limit;
   sfPV=new Map();
-  sfWorker.postMessage('setoption name MultiPV value '+(limited?1:4));
-  sfWorker.postMessage('setoption name UCI_LimitStrength value '+(limited?'true':'false'));
-  if(limited){sfWorker.postMessage('setoption name UCI_Elo value '+Math.max(1320,Math.min(3000,elo)));}
-  else{sfWorker.postMessage('setoption name Skill Level value 0');}
+  sfWorker.postMessage('setoption name MultiPV value '+(window?5:1));
+  sfWorker.postMessage('setoption name UCI_LimitStrength value false');
+  sfWorker.postMessage('setoption name Skill Level value 20');
   await waitStockfishReady();
-  const movetime=Math.round(90+Math.min(130,elo/3000*130));
   return new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>{sfBestResolve=null;sfBestReject=null;reject(new Error('Stockfish move timed out'));},movetime+12000);
-    sfBestResolve=uci=>{clearTimeout(timer);resolve(limited?uci:lowEloCandidate(uci,elo));};
+    sfBestResolve=uci=>{clearTimeout(timer);resolve(pickMove(uci,window));};
     sfBestReject=e=>{clearTimeout(timer);reject(e);};
     sfWorker.postMessage(!g.header().FEN&&g.fen()===fen?'position startpos moves '+g.history({verbose:true}).map(m=>m.from+m.to+(m.promotion||'')).join(' '):'position fen '+fen);
-    sfWorker.postMessage('go movetime '+movetime);
+    sfWorker.postMessage('go depth '+depth+' movetime '+movetime);
   });
 }
-// Backup only when Stockfish cannot load. One ply, so it never freezes the page.
 function localFallbackMove(){
   const style=BOT_PROFILES[$('bot-profile').value]?.style||'balanced',ranked=[];
   for(const m of g.moves({verbose:true})){
     g.move(m.san);
     let score=m.captured?V[m.captured]:0;
     if(g.in_checkmate())score=1e6;
-    else if(g.moves({verbose:true}).some(r=>r.to===m.to))score-=V[m.piece]||0;
+    else{
+      let worst=0;
+      for(const r of g.moves({verbose:true})){
+        if(r.san.endsWith('#')){worst=1e5;break}
+        if(!r.captured)continue;
+        g.move(r.san);const back=g.moves({verbose:true}).some(x=>x.to===r.to);g.undo();
+        worst=Math.max(worst,V[r.captured]-(back?V[r.piece]||0:0));
+      }
+      score-=worst;
+    }
     g.undo();
     ranked.push({san:m.san,score:score+botPreference(m,style)+Math.random()*.1});
   }
@@ -607,8 +619,6 @@ async function ai(){
   $('say').textContent='Preparing the chess engine…';
   try{
     let move=null;
-    const book=bookMove();
-    if(book)move=g.moves({verbose:true}).find(m=>m.san===book);
     let uci=null;
     let backup=false;
     if(!move){
@@ -5295,6 +5305,136 @@ King's Indian Defense: Orthodox Variation, Classical System, Kozul Gambit|d4 Nf6
 King's Indian Defense: Orthodox Variation, Classical System, Neo-Classical Line|d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 O-O Nc6 d5 Ne7 Ne1 Nd7 Be3
 King's Indian Defense: Orthodox Variation, Classical System, Benko Attack|d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 O-O Nc6 d5 Ne7 Ne1 Nd7 f3 f5 g4
 King's Indian Defense: Orthodox Variation, Classical System, Traditional Line|d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 O-O Nc6 d5 Ne7 Ne1 Nd7 f3 f5`.split("\n").forEach(r=>{const[name,line]=r.split("|");OPENING_DATABASE.push({name,line})});
+</script>
+<style>
+#playbar{display:flex;gap:8px;width:100%;max-width:480px;margin:0 auto 8px}
+#playbar p{margin:0}#playbar select{width:100%}
+#playbar #go{flex:1;margin:0;min-height:44px;font-weight:800;font-size:1.05rem;color:#102a00;background:linear-gradient(#a3f04a,#62b814);border:0;border-radius:10px}
+#new,.board-column .board-caption{display:none!important}
+.board-column{align-self:start}
+#board{width:min(100%,max(300px,calc(100vh - 360px)))!important}
+#brandbar .account{display:flex;align-items:center;gap:8px;margin-inline-start:auto}
+#brandbar #login{margin:0}#brandbar #who{font-size:.8rem;max-width:180px}
+#online-play{text-align:center;background:linear-gradient(135deg,#2746a6,#6a2c91);border:1px solid #8fa4ff;border-radius:16px}
+#online-play h2{margin:0 0 4px;color:#fff}#online-play p{color:#e4e8ff;margin:6px 0}
+#online-play #mk{width:100%;min-height:46px;font-weight:800;color:#2b1a00;background:linear-gradient(#ffe169,#ffb52e);border:0;border-radius:10px}
+#online-play #mk:not([hidden])~.signin-hint{display:none}
+@media(max-width:900px){#brandbar{flex-wrap:wrap;height:auto!important;row-gap:6px;padding-bottom:8px}#brandbar .account{width:100%;justify-content:flex-end}#brandbar #login{padding:8px 14px;font-size:.85rem;min-height:36px}.board-column{order:-1}#board{width:100%!important;max-width:min(480px,calc(100vh - 300px))!important}}
+</style>
+<script>
+(()=>{
+const el=id=>document.getElementById(id),column=document.querySelector('.board-column');
+const bar=document.createElement('div');bar.id='playbar';
+bar.append(el('side-choice').parentElement,el('tm').parentElement,el('go'));column.prepend(bar);
+const begin=el('go').onclick;let armed=0;
+el('go').onclick=e=>{
+  const running=ready&&!over()&&g.history().length;
+  if(running&&Date.now()-armed>3000){armed=Date.now();el('go').textContent='Tap again to restart';setTimeout(()=>el('go').textContent='Start game',3000);return}
+  armed=0;el('go').textContent='Start game';
+  el('new').onclick();begin.call(el('go'),e);
+};
+const account=document.createElement('div');account.className='account';account.append(el('who'),el('login'));el('brandbar').append(account);
+const card=el('online-play');
+card.insertAdjacentHTML('afterbegin','<h2>Play with a friend</h2><p>Create a private game and share it.</p>');
+card.insertAdjacentHTML('beforeend','<p class="signin-hint">Sign in with Google at the top of the page to create a game.</p>');
+})();
+</script>
+<style>
+body,#home{background:#302e2b!important}
+.panel,.side-card,.side-card>*,.dashboard-panel,.hub-panel,.hub-intro,.side-promo,.pl,#log{background:#262421!important;border-color:#45423e!important;box-shadow:none!important}
+#bots button{background:#3a3835!important;border:2px solid transparent!important;border-radius:10px!important}
+#bots button[aria-pressed="true"]{border-color:#81b64c!important}
+#online-play{background:#262421!important;border-color:#45423e!important}
+#online-play #mk,#playbar #go{color:#fff!important;background:#81b64c!important;border:0;border-bottom:4px solid #45753c!important;border-radius:8px;text-shadow:0 1px 1px #0005}
+#board button{background:#ebecd0}#board button.d{background:#739552}
+#board button.last,#board button.s{background:#f5f682}#board button.d.last,#board button.d.s{background:#b9ca43}
+.pl{padding-block:6px!important;border-radius:6px!important}
+.pl b:not(:empty){font:700 1.5rem/1 ui-monospace,Menlo,Consolas,monospace!important;font-variant-numeric:tabular-nums;background:#3c3a37!important;color:#aaa!important;border-radius:5px;padding:8px 14px!important;min-width:96px;text-align:end}
+.pl.active-turn b:not(:empty){background:#fff!important;color:#262421!important}
+#playbar{align-items:flex-end;font-size:.8rem}
+#playbar #go{flex:0 0 auto;align-self:flex-end;min-height:40px;font-size:.95rem!important;padding:0 18px}
+.side-nav a[data-nav="review"],.side-nav a[data-nav="tournaments"],.side-nav a[data-nav="variants"],#tournaments,#variants{display:none!important}
+#streak{font-weight:800;color:#ffb52e}
+#playbar p{flex:1 1 0;min-width:0;white-space:nowrap;display:flex!important;flex-direction:column;align-items:stretch;gap:2px;text-align:start}#playbar select{width:100%!important;min-width:0;min-height:40px}#playbar #go{width:auto!important;min-width:120px;white-space:nowrap}
+.sidebar{background:#262421!important;border-color:#45423e!important}
+#rules{max-width:min(520px,92vw);background:#262421;color:#eee;border:1px solid #45423e;border-radius:12px;line-height:1.6}
+#rules::backdrop{background:#000a}
+</style>
+<dialog id="rules" aria-labelledby="rules-title"><h2 id="rules-title">Community rules</h2><ol>
+<li>No insults, threats or harassment.</li><li>No sexual, violent or hateful content.</li><li>No spam, repeated messages or ads.</li><li>No scams, and never ask for personal information or passwords.</li><li>No cheating with engines or outside help.</li><li>Do not impersonate anyone.</li><li>Do not stall on purpose or keep your opponent waiting.</li>
+</ol><form method="dialog"><button class="act">Close</button></form></dialog>
+<script>
+(()=>{
+const tm=document.getElementById('tm');
+tm.querySelector('option[value="0"]').insertAdjacentHTML('beforebegin','<option value="900">15 minutes</option><option value="1200">20 minutes</option>');
+const nav=name=>document.querySelector('.side-nav a[data-nav="'+name+'"]').click();
+const [play,train,community]=document.querySelectorAll('#brandbar nav a');
+play.onclick=()=>nav('play');
+train.onclick=e=>{e.preventDefault();nav('lessons');document.getElementById('lessons').scrollIntoView({behavior:'smooth'})};
+community.onclick=e=>{e.preventDefault();document.getElementById('rules').showModal()};
+// Daily streak, kept in this browser only.
+try{
+  const day=d=>d.toLocaleDateString('en-CA'),now=new Date(),before=new Date(now);before.setDate(now.getDate()-1);
+  const old=JSON.parse(localStorage.getItem('soro-streak')||'{}');
+  const count=old.date===day(now)?old.count:old.date===day(before)?old.count+1:1;
+  localStorage.setItem('soro-streak',JSON.stringify({date:day(now),count}));
+  const flame=document.createElement('span');flame.id='streak';flame.textContent='🔥 '+count;flame.title='Days in a row';
+  document.querySelector('#brandbar .account').prepend(flame);
+}catch(e){}
+})();
+</script>
+<style>
+#undo,#redo{display:none!important}
+#moves-nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;width:100%;max-width:480px;margin:6px auto}
+#moves-nav button{margin:0;min-height:42px;font-size:1.2rem;background:#3c3a37;color:#fff;border:0;border-bottom:3px solid #1d1c1a;border-radius:6px}
+#lesson-note{display:none;max-width:480px;margin:6px auto;padding:12px;background:#262421;border-left:4px solid #81b64c;border-radius:6px;line-height:1.5}
+</style>
+<script>
+(()=>{
+const LESSONS=[
+{title:'Morphy’s Opera Game (1858): development wins',moves:'e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4 Nf6 Qb3 Qe7 Nc3 c6 Bg5 b5 Nxb5 cxb5 Bxb5+ Nbd7 O-O-O Rd8 Rxd7 Rxd7 Rd1 Qe6 Bxd7+ Nxd7 Qb8+ Nxb8 Rd8#',
+ notes:{0:'Watch how White brings a new piece into play with almost every move.',6:'Black pins early and soon has to give up the bishop.',13:'Qb3 attacks f7 and b7 at once.',19:'A knight sacrifice opens lines against the uncastled king.',23:'Castling long brings the rook straight to the open file.',31:'The queen sacrifice forces the knight away from d8.',33:'Mate with the last two pieces. Activity beat material.'}},
+{title:'Lucena position: build a bridge',fen:'6K1/4k1P1/8/8/8/8/7r/5R2 w - - 0 1',moves:'Re1+ Kd7 Re4 Rh1 Kf7 Rf1+ Kg6 Rg1+ Kf6 Rf1+ Kg5 Rg1+ Rg4',
+ notes:{0:'White wants to promote, but the king must leave g8 without being checked forever.',1:'First push the black king one file further away.',3:'The key move: the rook goes to the fourth rank to prepare the bridge.',13:'The bridge is built: the rook blocks the check and the pawn will queen.'}},
+{title:'Philidor position: hold the draw',fen:'4k3/1R6/r7/3KP3/8/8/8/8 b - - 0 1',moves:'Rg6 e6 Rg1 Kd6 Rd1+ Ke5 Re1+',
+ notes:{0:'Black keeps the rook on the sixth rank so the white king cannot advance.',2:'Once the pawn steps to the sixth rank, it no longer shelters its king.',3:'Now the rook goes far behind.',7:'Checks from behind never run out: the position is a draw.'}}];
+let view=null,lesson=null;
+const nav=document.createElement('div'),note=document.createElement('p');nav.id='moves-nav';note.id='lesson-note';
+const total=()=>lesson?lesson.list.length:g.history().length;
+function paint(){
+  if(!lesson&&(view===null||view>=total()||rv)){view=null;B.style.pointerEvents='';note.style.display='none';return}
+  const c=new Chess();if(lesson?.fen)c.load(lesson.fen);
+  let last=null;(lesson?lesson.list:g.history()).slice(0,view).forEach(m=>last=c.move(m));
+  B.querySelectorAll('[data-sq]').forEach(q=>{const x=c.get(q.dataset.sq);
+    q.className=q.classList.contains('d')?'d':'';
+    if(last&&(q.dataset.sq===last.from||q.dataset.sq===last.to))q.classList.add('last');
+    q.innerHTML=x?'<svg class="piece-'+(x.color==='w'?'white':'black')+'" data-piece-color="'+x.color+'" viewBox="0 0 45 45" aria-hidden="true">'+P[x.type]+BASE+'</svg>':''});
+  B.style.pointerEvents='none';
+  if(lesson){const k=Object.keys(lesson.notes).map(Number).filter(k=>k<=view).pop();
+    note.style.display='block';note.textContent=lesson.title+' · move '+view+'/'+total()+' — '+lesson.notes[k]+' (Press Start game to leave the lesson.)'}
+}
+const base=draw;draw=function(){base();paint()};
+function step(to){
+  if(rv){go(Math.max(0,Math.min(rv.h.length,to(rv.k,rv.h.length)))-rv.k);return}
+  const n=total(),k=Math.max(0,Math.min(n,to(view??n,n)));
+  view=!lesson&&k===n?null:k;sel=null;draw();
+}
+[['⏮','First move',()=>0],['◀','Previous move',k=>k-1],['▶','Next move',k=>k+1],['⏭','Latest move',(k,n)=>n]].forEach(([t,label,to])=>{
+  const b=document.createElement('button');b.type='button';b.textContent=t;b.setAttribute('aria-label',label);b.onclick=()=>step(to);nav.append(b)});
+document.querySelector('.board-tools').before(nav,note);
+addEventListener('keydown',e=>{if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;const i=['ArrowUp','ArrowLeft','ArrowRight','ArrowDown'].indexOf(e.key);if(i>=0){e.preventDefault();nav.children[i].click()}});
+const leave=()=>{lesson=null;view=null};
+['go','new'].forEach(id=>{const el=document.getElementById(id),old=el.onclick;el.onclick=e=>{leave();old.call(el,e)}});
+document.querySelectorAll('.side-nav a[data-nav],.hub-actions button,#opening-list button').forEach(a=>a.addEventListener('click',()=>{if(lesson){leave();draw()}},true));
+const grid=document.querySelector('#lessons .hub-grid');
+LESSONS.slice().reverse().forEach(l=>{
+  const card=document.createElement('article');card.className='hub-card';
+  const b=document.createElement('b');b.textContent=l.title;const open=document.createElement('button');open.type='button';open.className='act';open.textContent='Study';
+  open.onclick=()=>{document.getElementById('new').onclick();document.querySelector('.side-nav a[data-nav="play"]').click();
+    lesson={...l,list:l.moves.split(' ')};view=0;draw();document.getElementById('board').scrollIntoView({block:'center'})};
+  card.append(b,open);grid.prepend(card)});
+window.__lessons=LESSONS;
+})();
 </script>
 </body>
 </html>
