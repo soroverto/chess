@@ -362,3 +362,13 @@ html[data-board] #board button:not(.d):not(.last):not(.s):not(.fall) { backgroun
 }
 .sc-challenges #rush-open:active,
 .sc-challenges #hp-open:active { transform: translateY(2px); box-shadow: 0 2px 0 #0004; }
+
+/* ---- Captured pieces on the player rows ---- */
+.pl .sc-taken { display: flex; flex: 1 1 0; min-width: 0; flex-wrap: wrap; align-items: center; gap: 2px 5px; order: 1; }
+.pl > b { order: 2; }
+.sc-taken .sc-tgroup { font-style: normal; display: inline-flex; padding-left: 9px; }
+.sc-taken svg { width: 22px; height: 22px; margin-left: -9px; stroke-width: 1.8; }
+.sc-taken svg.piece-white { fill: #fbfbf7; stroke: #353d45; }
+.sc-taken svg.piece-black { fill: #7b8581; stroke: #171b1f; filter: drop-shadow(0 0 1px #fff8); }
+.sc-taken svg path, .sc-taken svg rect { fill: inherit; }
+.sc-taken .sc-lead { font-style: normal; font-weight: 800; font-size: .8rem; color: #c9d2cd; }

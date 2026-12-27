@@ -155,12 +155,28 @@
       tone(c, { start: start, f: 210, f2: 120, type: 'triangle', dur: 0.09, gain: 0.5 * s });
     }
 
+    /* One wooden impact: a very short sharp click and a few fast-dying resonances.
+       Small random changes keep two captures from sounding identical. */
+    function clack(c, start, s) {
+      var v = 0.96 + Math.random() * 0.08;
+      noise(c, { start: start, dur: 0.014, gain: 0.7 * s, type: 'bandpass', freq: 3200 * v, q: 0.9 });
+      noise(c, { start: start, dur: 0.05, gain: 0.45 * s, type: 'bandpass', freq: 950 * v, q: 1.4 });
+      [[190, 0.09, 0.45], [520, 0.055, 0.22], [1180, 0.03, 0.12]].forEach(function (m) {
+        tone(c, { start: start, f: m[0] * v, f2: m[0] * v * 0.92, dur: m[1], gain: m[2] * s });
+      });
+    }
+
     var recipes = {
       move: function (c) { knock(c, 0, 1); },
+      /* Wood on wood: the attacking piece strikes the other one, then lands. */
       capture: function (c) {
-        noise(c, { dur: 0.11, gain: 0.6, freq: 1500 });
-        tone(c, { f: 170, f2: 80, type: 'triangle', dur: 0.14, gain: 0.6 });
-        tone(c, { f: 330, f2: 200, type: 'square', dur: 0.05, gain: 0.1 });
+        clack(c, 0, 1);
+        clack(c, 0.055, 0.62);
+      },
+      capturecheck: function (c) {
+        recipes.capture(c);
+        tone(c, { start: 0.15, f: 740, dur: 0.16, gain: 0.3 });
+        tone(c, { start: 0.25, f: 988, dur: 0.24, gain: 0.3 });
       },
       check: function (c) {
         knock(c, 0, 1);
@@ -207,7 +223,7 @@
 
   function moveSound(m) {
     if (m.promotion) { return 'promote'; }
-    if (g.in_check()) { return 'check'; }
+    if (g.in_check()) { return m.captured ? 'capturecheck' : 'check'; }
     if (m.flags.indexOf('k') > -1 || m.flags.indexOf('q') > -1) { return 'castle'; }
     if (m.captured) { return 'capture'; }
     return 'move';
@@ -376,9 +392,49 @@
 
   window.draw = function () {
     var out = previousDraw.apply(this, arguments);
+    try { showTaken(); } catch (e) { console.warn('SoroChess taken pieces:', e); }
     try { afterDraw(); } catch (e) { console.warn('SoroChess features:', e); }
     return out;
   };
+
+  /* Captured pieces, chess.com style: each player's row shows what that player
+     has taken, plus the material lead. Rebuilt from the move list, so undo works. */
+  function showTaken() {
+    var worth = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+    var order = ['p', 'n', 'b', 'r', 'q'];
+    var taken = { w: [], b: [] };
+    g.history({ verbose: true }).forEach(function (m) {
+      if (m.captured) { taken[m.color].push(m.captured); }
+    });
+    var lead = 0;                                  /* positive = White is ahead */
+    g.board().forEach(function (row) {
+      row.forEach(function (p) {
+        if (p && worth[p.type]) { lead += (p.color === 'w' ? 1 : -1) * worth[p.type]; }
+      });
+    });
+
+    [['top', me === 'w' ? 'b' : 'w'], ['bot', me]].forEach(function (pair) {
+      var row = $(pair[0]), color = pair[1];
+      if (!row) { return; }
+      var box = row.querySelector('.sc-taken');
+      if (!box) { box = makeEl('div', 'sc-taken'); row.appendChild(box); }
+      box.textContent = '';
+      var victim = color === 'w' ? 'b' : 'w';
+      order.forEach(function (type) {
+        var count = taken[color].filter(function (t) { return t === type; }).length;
+        if (!count) { return; }
+        var group = makeEl('i', 'sc-tgroup');
+        for (var i = 0; i < count; i++) {
+          group.insertAdjacentHTML('beforeend', '<svg class="piece-' + (victim === 'w' ? 'white' : 'black') +
+            '" data-piece-color="' + victim + '" viewBox="0 0 45 45" aria-hidden="true">' + P[type] + BASE + '</svg>');
+        }
+        box.appendChild(group);
+      });
+      var plus = color === 'w' ? lead : -lead;
+      if (plus > 0 && (taken.w.length || taken.b.length)) { box.appendChild(makeEl('em', 'sc-lead', '+' + plus)); }
+      box.setAttribute('aria-label', 'Captured pieces: ' + taken[color].length);
+    });
+  }
 
   function afterDraw() {
     var hist = g.history({ verbose: true });
@@ -903,5 +959,6 @@
   checkEngineFiles();
   buildRail();
   decorateRows();
+  showTaken();
   scheduleEval();
 })();
