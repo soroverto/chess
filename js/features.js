@@ -413,6 +413,9 @@
       });
     });
 
+    var hist = g.history({ verbose: true }), tail = hist[hist.length - 1];
+    var newest = tail && tail.captured ? tail.color + tail.captured : '';
+
     [['top', me === 'w' ? 'b' : 'w'], ['bot', me]].forEach(function (pair) {
       var row = $(pair[0]), color = pair[1];
       if (!row) { return; }
@@ -428,6 +431,7 @@
           group.insertAdjacentHTML('beforeend', '<svg class="piece-' + (victim === 'w' ? 'white' : 'black') +
             '" data-piece-color="' + victim + '" viewBox="0 0 45 45" aria-hidden="true">' + P[type] + BASE + '</svg>');
         }
+        if (newest === color + type) { group.lastChild.classList.add('sc-new'); }
         box.appendChild(group);
       });
       var plus = color === 'w' ? lead : -lead;
@@ -1084,6 +1088,42 @@
       else if (/Keep going/.test(t)) { light('them'); }
       else if (/^Loading|^Could not|Solved/.test(t)) { light(''); }
     }).observe(msg, { childList: true });
+  }
+
+  /* ------------------------------------------------------------------
+     Pawn promotion: the player picks queen, rook, bishop or knight.
+     ------------------------------------------------------------------ */
+  if (typeof press === 'function') {
+    var autoPress = window.press;
+    var promo = makeEl('dialog', 'sc-promo');
+    document.body.appendChild(promo);
+    window.press = function (sq) {
+      var from = sel;
+      var needs = from && !res && !rv && ready && !flag && g.turn() === me &&
+        g.moves({ square: from, verbose: true }).some(function (m) { return m.to === sq && m.promotion; });
+      if (!needs) { return autoPress.apply(this, arguments); }
+      if (promo.open) { return false; }
+      var fen = g.fen();
+      promo.textContent = '';
+      [['q', 'Queen'], ['r', 'Rook'], ['b', 'Bishop'], ['n', 'Knight']].forEach(function (p) {
+        var b = makeEl('button');
+        b.type = 'button';
+        b.innerHTML = '<svg class="' + (me === 'w' ? 'piece-white' : 'piece-black') + '" viewBox="0 0 45 45" aria-hidden="true">' + P[p[0]] + BASE + '</svg><span>' + p[1] + '</span>';
+        b.onclick = function () {
+          promo.close();
+          if (g.fen() !== fen || res || flag) { return; }   /* game changed or ended meanwhile */
+          var played = g.move({ from: from, to: sq, promotion: p[0] });
+          if (!played) { return; }
+          sel = null; redo = [];
+          if (puzzleMode) { puzzleMovePlayed(played); return; }
+          draw();
+          if (online) { online(); } else { t = setTimeout(ai, 90); }
+        };
+        promo.appendChild(b);
+      });
+      promo.showModal();
+      return false;
+    };
   }
 
   buildPuzzleStage();

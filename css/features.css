@@ -408,3 +408,20 @@ html[data-board] #board button:not(.d):not(.last):not(.s):not(.fall) { backgroun
 .sc-botdlg h2 { margin: 0 0 10px; font-size: 1.15rem; text-align: center; }
 .sc-botdlg #bots, .sc-botdlg #bot-panel { display: grid !important; margin-bottom: 10px; }
 .sc-botclose { width: 100%; min-height: 40px; border: 0; border-radius: 8px; background: #4a4642; color: #fff; font-weight: 800; }
+
+/* ---- Captured pieces: quiet tray with a small entrance ---- */
+.sc-taken .sc-tgroup { background: #cfd6d22e; border-radius: 7px; padding: 1px 4px 1px 13px; }
+.sc-taken .sc-lead { background: #81b64c; color: #14210a; border-radius: 6px; padding: 1px 6px; }
+.sc-taken svg.sc-new { animation: sc-in .35s ease-out; }
+@keyframes sc-in { from { transform: scale(1.9); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sc-taken svg.sc-new { animation: none; } }
+
+/* ---- Promotion chooser ---- */
+.sc-promo { padding: 10px; border: 2px solid #81b64c; border-radius: 14px; background: #262421; }
+.sc-promo[open] { display: flex; gap: 6px; }
+.sc-promo::backdrop { background: #0008; }
+.sc-promo button { display: grid; justify-items: center; width: 70px; padding: 6px 2px; border: 0; border-radius: 10px; background: #eeeed2; color: #222; font-weight: 800; cursor: pointer; }
+.sc-promo svg { width: 52px; height: 52px; stroke-width: 1.5; }
+.sc-promo svg.piece-white { fill: #fff; stroke: #353d45; }
+.sc-promo svg.piece-black { fill: #20252b; stroke: #080b0f; }
+.sc-promo svg path, .sc-promo svg rect { fill: inherit; }
