@@ -954,10 +954,144 @@
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeAll(); } });
   }
 
+  /* ------------------------------------------------------------------
+     Bot strength. From 1320 up, Stockfish's own Elo limiter is used. Below
+     that, it plays the 1320 setting but sometimes makes any legal move, more
+     often the lower the rating. Elo values are approximations.
+     ------------------------------------------------------------------ */
+  function randomShare(elo) {
+    var pts = [[100, 0.95], [250, 0.9], [600, 0.5], [1000, 0.22], [1320, 0]];
+    if (elo >= 1320) { return 0; }
+    for (var i = 1; i < pts.length; i++) {
+      if (elo <= pts[i][0]) {
+        var a = pts[i - 1], b = pts[i];
+        return a[1] + (b[1] - a[1]) * Math.max(0, elo - a[0]) / (b[0] - a[0]);
+      }
+    }
+    return 0;
+  }
+
+  if (typeof stockfishMove === 'function') {
+    window.stockfishMove = function (fen, elo) {
+      if (Math.random() < randomShare(elo)) {
+        var list = new Chess(fen).moves({ verbose: true });
+        var m = list[Math.floor(Math.random() * list.length)];
+        if (m) {
+          return new Promise(function (done) {
+            setTimeout(function () { done(m.from + m.to + (m.promotion || '')); }, 600);
+          });
+        }
+      }
+      return initStockfish().then(function () {
+        var limit = elo < 3000;
+        var time = total ? Math.max(80, Math.min(800, Math.round(rem[g.turn()] * 1000 / 30))) : 800;
+        sfWorker.postMessage('setoption name MultiPV value 1');
+        sfWorker.postMessage('setoption name Skill Level value 20');
+        sfWorker.postMessage('setoption name UCI_LimitStrength value ' + limit);
+        if (limit) { sfWorker.postMessage('setoption name UCI_Elo value ' + Math.max(1320, elo)); }
+        return waitStockfishReady().then(function () {
+          return new Promise(function (resolve, reject) {
+            var timer = setTimeout(function () {
+              sfBestResolve = sfBestReject = null;
+              reject(new Error('Stockfish move timed out'));
+            }, time + 12000);
+            sfBestResolve = function (uci) { clearTimeout(timer); resolve(uci); };
+            sfBestReject = function (e) { clearTimeout(timer); reject(e); };
+            sfWorker.postMessage('position fen ' + fen);
+            sfWorker.postMessage('go movetime ' + time);
+          });
+        });
+      });
+    };
+  }
+
+  /* ------------------------------------------------------------------
+     Bot picker: one button above Start game opens the list of opponents.
+     ------------------------------------------------------------------ */
+  function buildBotPicker() {
+    var grid = $('bots'), setup = $('setup'), panel = $('bot-panel');
+    if (!grid || !setup) { return; }
+    var dlg = makeEl('dialog', 'sc-botdlg');
+    var close = makeEl('button', 'sc-botclose', 'Close');
+    close.type = 'button';
+    close.onclick = function () { dlg.close(); };
+    var cards = Array.prototype.slice.call(grid.children);
+    cards.sort(function (a, b) {
+      return parseInt(a.querySelector('small').textContent, 10) - parseInt(b.querySelector('small').textContent, 10);
+    }).forEach(function (c) { grid.appendChild(c); });
+    dlg.appendChild(makeEl('h2', '', 'Choose your bot'));
+    dlg.appendChild(grid);
+    if (panel) { dlg.appendChild(panel); }
+    dlg.appendChild(close);
+    document.body.appendChild(dlg);
+
+    var open = makeEl('button', 'sc-botopen');
+    open.type = 'button';
+    function label() { open.textContent = '\u265F Bot: ' + botName() + ' (' + $('lv').value + ') \u25BE'; }
+    open.onclick = function () { dlg.showModal(); };
+    setup.parentNode.insertBefore(open, setup);
+    grid.addEventListener('click', function (e) {
+      if (e.target.closest('button')) { dlg.close(); label(); decorateRows(); }
+    });
+    dlg.addEventListener('close', function () { label(); decorateRows(); });
+    var link = document.querySelector('a[data-nav="bots"]');
+    if (link) { link.addEventListener('click', function () { setTimeout(function () { dlg.showModal(); }, 0); }); }
+    label();
+  }
+
+  /* ------------------------------------------------------------------
+     Hard puzzles: a big board, and two side cards where the one that must
+     move lights up (instead of a "White to move" sentence).
+     ------------------------------------------------------------------ */
+  function buildPuzzleStage() {
+    var box = $('hp'), board = $('hpb'), msg = $('hp-msg');
+    if (!box || !board || !msg) { return; }
+    function card(cls) {
+      var el = makeEl('div', 'sc-turn ' + cls);
+      el.innerHTML = '<svg viewBox="0 0 45 45" aria-hidden="true"></svg><span></span>';
+      return el;
+    }
+    var them = card('them'), you = card('you');
+    box.insertBefore(them, msg);
+    box.insertBefore(you, msg.nextSibling);
+    var actions = makeEl('div', 'sc-actions');
+    ['hp-next', 'hp-close', 'hp-hint'].forEach(function (id) { if ($(id)) { actions.appendChild($(id)); } });
+    box.appendChild(actions);
+
+    function dress(el, color, name) {
+      el.dataset.color = color;
+      el.firstChild.innerHTML = P.k + BASE;
+      el.lastChild.textContent = name;
+    }
+    function light(who) {
+      them.classList.toggle('on', who === 'them');
+      you.classList.toggle('on', who === 'you');
+      you.setAttribute('aria-current', String(who === 'you'));
+    }
+    new MutationObserver(function () {
+      var first = board.firstChild;
+      if (!first) { return; }
+      var mine = /^a8/.test(first.getAttribute('aria-label')) ? 'w' : 'b';
+      var theirs = mine === 'w' ? 'b' : 'w';
+      box.dataset.side = mine;
+      dress(you, mine, 'You: ' + (mine === 'w' ? 'White' : 'Black'));
+      dress(them, theirs, theirs === 'w' ? 'White' : 'Black');
+      light('you');
+    }).observe(board, { childList: true });
+    new MutationObserver(function () {
+      var t = msg.textContent;
+      if (/to move$/.test(t)) { msg.textContent = ''; }
+      else if (/Keep going/.test(t)) { light('them'); }
+      else if (/^Loading|^Could not|Solved/.test(t)) { light(''); }
+    }).observe(msg, { childList: true });
+  }
+
+  buildPuzzleStage();
   applyPrefs();
   syncOrientation();
   checkEngineFiles();
   buildRail();
+  buildBotPicker();
   decorateRows();
   showTaken();
   scheduleEval();

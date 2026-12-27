@@ -372,3 +372,39 @@ html[data-board] #board button:not(.d):not(.last):not(.s):not(.fall) { backgroun
 .sc-taken svg.piece-black { fill: #7b8581; stroke: #171b1f; filter: drop-shadow(0 0 1px #fff8); }
 .sc-taken svg path, .sc-taken svg rect { fill: inherit; }
 .sc-taken .sc-lead { font-style: normal; font-weight: 800; font-size: .8rem; color: #c9d2cd; }
+
+/* ---- Hard puzzles: big board and turn cards ---- */
+#hp { padding: 12px !important; background: #24211e !important; }
+#hp h2 { margin: 4px 0; font-size: 1.2rem; }
+#hp-info { margin: 2px 0 6px; opacity: .7; font-size: .85rem; }
+#hp #hpb { width: min(96vw, calc(100vh - 250px), 720px) !important; min-width: min(96vw, 320px); margin: 8px auto; border: 8px solid #f4f1e8; border-radius: 6px !important; box-shadow: 0 14px 40px #000a; }
+#hp[data-side="b"] #hpb { border-color: #0f1114; }
+#hp #hpb button { background: #eeeed2; }
+#hp #hpb .d { background: #769656; }
+#hp #hpb .sel { background: #f6f669; }
+#hp #hpb .ok { background: #9fd36a; }
+#hp #hpb .no { background: #e8685f; }
+.sc-turn { display: flex; align-items: center; justify-content: center; gap: 10px; width: min(96vw, 320px); margin: 0 auto; padding: 6px 12px; border-radius: 12px; border: 3px solid transparent; font-weight: 800; opacity: .4; }
+.sc-turn.on { opacity: 1; border-color: #f5c542; background: #ffffff14; box-shadow: 0 0 18px #f5c54255; }
+.sc-turn svg { width: 40px; height: 40px; stroke-width: 1.6; }
+.sc-turn[data-color="w"] svg { fill: #fbfbf7; stroke: #353d45; }
+.sc-turn[data-color="b"] svg { fill: #15181c; stroke: #c3ccc8; }
+.sc-turn svg path, .sc-turn svg rect { fill: inherit; }
+.sc-actions { display: flex; justify-content: center; align-items: center; gap: 8px; }
+.sc-actions #hp-hint { margin-left: 28px; background: none; border: 0; color: #fff; opacity: .45; font-size: .8rem; }
+@media (min-width: 900px) and (orientation: landscape) {
+  #hp { display: grid; grid-template-columns: auto 260px; grid-template-rows: repeat(7, auto); justify-content: center; align-content: center; column-gap: 28px; row-gap: 8px; }
+  #hp[hidden] { display: none; }
+  #hp > * { grid-column: 2; }
+  #hp #hpb { grid-column: 1; grid-row: 1 / span 7; width: min(calc(100vh - 40px), calc(100vw - 340px), 760px) !important; margin: 0; }
+  .sc-turn { width: 100%; box-sizing: border-box; }
+  #hp-msg { margin: 0; }
+}
+
+/* ---- Bot picker ---- */
+.sc-botopen { width: 100%; min-height: 46px; margin-bottom: 8px; border: 1px solid #81b64c; border-radius: 10px; background: #312e2a; color: #fff; font-weight: 800; cursor: pointer; }
+.sc-botdlg { width: min(92vw, 460px); max-height: 88vh; overflow: auto; padding: 16px; border: 1px solid #81b64c; border-radius: 16px; background: #262421; color: #fff; }
+.sc-botdlg::backdrop { background: #000b; }
+.sc-botdlg h2 { margin: 0 0 10px; font-size: 1.15rem; text-align: center; }
+.sc-botdlg #bots, .sc-botdlg #bot-panel { display: grid !important; margin-bottom: 10px; }
+.sc-botclose { width: 100%; min-height: 40px; border: 0; border-radius: 8px; background: #4a4642; color: #fff; font-weight: 800; }
