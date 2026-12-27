@@ -1,0 +1,128 @@
+/* ==========================================================================
+   SoroChess — features.css
+   Board themes, light/dark mode, evaluation bar and the appearance panel.
+   Loaded after the main styles, so these rules win through selector weight.
+   ========================================================================== */
+
+/* ---- Board themes ----
+   The page stacks several style blocks that hard-code the square colours, so the
+   theme rules target the squares directly. Highlighted squares (last move,
+   selected, king in check) keep their own colours. */
+html[data-board="green"] { --sq-light: #eeeed2; --sq-dark: #769656; }
+html[data-board="wood"]  { --sq-light: #f0d9b5; --sq-dark: #b58863; }
+html[data-board="night"] { --sq-light: #a9b8cf; --sq-dark: #4a6384; }
+html[data-board] #board button.d:not(.last):not(.s):not(.fall) { background-color: var(--sq-dark) !important; }
+html[data-board] #board button:not(.d):not(.last):not(.s):not(.fall) { background-color: var(--sq-light) !important; }
+
+/* ---- Board + evaluation bar layout ---- */
+#board-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  max-width: min(508px, calc(100vh - 206px));
+  margin: 0 auto;
+}
+#board-wrap #board {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto !important;
+  max-width: none !important;
+  margin: 0 !important;
+}
+
+#evalbar {
+  position: relative;
+  flex: 0 0 22px;
+  display: flex;
+  flex-direction: column-reverse;   /* white fills from the bottom */
+  overflow: hidden;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: #2b2925;
+}
+#evalbar.flip { flex-direction: column; }   /* board seen from Black's side */
+#evalbar .fill {
+  height: 50%;
+  background: #f4f4ef;
+  transition: height .45s ease;
+}
+#evalbar::after {                            /* the 0.0 midline */
+  content: "";
+  position: absolute;
+  left: 0; right: 0; top: 50%;
+  height: 1px;
+  background: #e5bd6899;
+  pointer-events: none;
+}
+#evalbar span {
+  position: absolute;
+  left: 0; right: 0;
+  display: none;
+  text-align: center;
+  font: 800 10px/1 system-ui, sans-serif;
+  letter-spacing: -.02em;
+  pointer-events: none;
+}
+#evalbar span.w { bottom: 4px; color: #2b2925; }
+#evalbar span.b { top: 4px; color: #f4f4ef; }
+#evalbar.flip span.w { bottom: auto; top: 4px; }
+#evalbar.flip span.b { top: auto; bottom: 4px; }
+#evalbar span.on { display: block; }
+#evalbar.approx { border-style: dashed; }
+
+#board-wrap.no-eval #evalbar,
+#board-wrap.in-puzzle #evalbar { display: none; }   /* never reveal puzzle solutions */
+
+@media (max-width: 620px) {
+  #board-wrap { gap: 5px; max-width: 100%; }
+  #evalbar { flex-basis: 16px; }
+  #evalbar span { font-size: 8px; }
+}
+
+/* ---- Appearance & sound panel ---- */
+#appearance {
+  margin-top: 12px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 10px;
+}
+#appearance h2 {
+  margin: 0;
+  font-size: .8rem;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+#appearance .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+#appearance label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .85rem;
+  color: var(--text);
+}
+#appearance select {
+  min-height: 34px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel2);
+  color: var(--text);
+  font: inherit;
+}
+#appearance input[type="range"] { width: 96px; accent-color: var(--green); }
+#appearance input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--green); }
+#engine-status {
+  margin: 0;
+  font-size: .78rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+#engine-status[data-state="ok"]  { color: var(--green2); }
+#engine-status[data-state="bad"] { color: var(--danger); }

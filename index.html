@@ -250,6 +250,7 @@ main.app-shell{width:min(1500px,100%);margin:0 auto;padding:18px 22px 24px}
 
 #tournaments,a[href="#tournaments"],.feature-row:has(.soon){display:none!important}
 </style>
+<link rel="stylesheet" href="css/features.css">
 </head>
 <body>
 <main class="app-shell" id="home">
@@ -456,6 +457,10 @@ main.app-shell{width:min(1500px,100%);margin:0 auto;padding:18px 22px 24px}
 
   <footer id="sitefooter"><span>© 2026 SoroChess</span><span>Engine: <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">Stockfish.js Lite</a> · <a href="https://github.com/nmrugg/stockfish.js/blob/master/Copying.txt" target="_blank" rel="noopener">GPL-3.0</a> · <a href="https://github.com/official-stockfish/Stockfish" target="_blank" rel="noopener">Stockfish source</a> · <a href="THIRD-PARTY-NOTICES.md" target="_blank" rel="noopener">Notices</a></span><span id="community">PLAY FAIR · THINK DEEP</span></footer>
 </main>
+<script>
+// Some previews block browser storage: keep data in memory there so the page still runs.
+try{window.localStorage.length}catch(e){const m=new Map();Object.defineProperty(window,'localStorage',{configurable:true,value:{getItem:k=>m.has(k)?m.get(k):null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),clear:()=>m.clear()}})}
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
 <script>
 const g=new Chess(),B=document.getElementById('board'),S=document.getElementById('st');
@@ -515,9 +520,10 @@ syncElo($('lv').value);
 $('bot-profile').addEventListener('change',syncBotCard);
 // Stockfish 19 Lite (single-threaded) is loaded only when a computer game starts.
 // This keeps the initial page light and works on static hosting without COOP/COEP headers.
-const SF_BASE='https://cdn.jsdelivr.net/npm/stockfish@19.0.2/bin/';
+const SF_BASE=(()=>{try{return new URL('./',location.href).href}catch(e){return ''}})(); // '' in previews without a real address // engine files sit next to index.html (jsDelivr refuses this package: over 150 MB)
 let sfWorker=null,sfInitPromise=null,sfReadyResolve=null,sfBestResolve=null,sfBestReject=null,sfPV=new Map(),sfBusy=false,aiBusy=false,gameToken=0;
 function initStockfish(){
+  if(!SF_BASE)return Promise.reject(new Error('The engine needs the hosted site, not a preview'));
   if(sfInitPromise)return sfInitPromise;
   sfInitPromise=new Promise((resolve,reject)=>{
     let workerUrl='',settled=false;
@@ -1039,6 +1045,7 @@ function fast(b){return g.moves().some(x=>x.endsWith('#'))?999:quiet(-1e9,b)}
 const ANALYSIS={serverUrl:''};
 var review=null;
 function reviewEngine(){
+  if(!SF_BASE)throw new Error('Analysis works on the hosted site, not in a preview');
   const url=URL.createObjectURL(new Blob(['importScripts('+JSON.stringify(SF_BASE+'stockfish-19-lite-single.js')+');'],{type:'text/javascript'}));
   const w=new Worker(url+'#'+encodeURIComponent(SF_BASE+'stockfish-19-lite-single.wasm'));
   let wait=null,dead=null;
@@ -1170,7 +1177,7 @@ function drawArrow(from,to){
   const xy=q=>{const f=q.charCodeAt(0)-97,n=+q[1];return me==='w'?[f+.5,8.5-n]:[7.5-f,n-.5]};
   const [a,b]=xy(from),[c,d]=xy(to),an=Math.atan2(d-b,c-a),p=(r,t)=>(c-r*Math.cos(an+t))+','+(d-r*Math.sin(an+t));
   B.style.position='relative';
-  B.insertAdjacentHTML('beforeend','<svg viewBox="0 0 8 8" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.8;z-index:5"><line x1="'+a+'" y1="'+b+'" x2="'+(c-.3*Math.cos(an))+'" y2="'+(d-.3*Math.sin(an))+'" stroke="#e8890c" stroke-width=".16"/><polygon fill="#e8890c" points="'+c+','+d+' '+p(.45,.5)+' '+p(.45,-.5)+'"/></svg>');
+  B.insertAdjacentHTML('beforeend','<svg viewBox="0 0 8 8" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.8;z-index:5"><line x1="'+a+'" y1="'+b+'" x2="'+(c-.3*Math.cos(an))+'" y2="'+(d-.3*Math.sin(an))+'" stroke="#e8890c" stroke-width=".16"/><polygon fill="#e8890c" stroke="none" points="'+c+','+d+' '+p(.45,.5)+' '+p(.45,-.5)+'"/></svg>');
 }
 function go(d){
   if(!rv)return;
@@ -5392,11 +5399,12 @@ try{
 <script>
 (()=>{
 const LESSONS=[
-{title:'Morphy’s Opera Game (1858): development wins',moves:'e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4 Nf6 Qb3 Qe7 Nc3 c6 Bg5 b5 Nxb5 cxb5 Bxb5+ Nbd7 O-O-O Rd8 Rxd7 Rxd7 Rd1 Qe6 Bxd7+ Nxd7 Qb8+ Nxb8 Rd8#',
+{white:'White',black:'Black',title:'Italian Game: the quiet plan',moves:'e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6',notes:{0:'White aims for the centre and fast development.',5:'Bc4 and Bc5 both eye the weak f-pawn.',7:'c3 prepares a later d4.',9:'d3 keeps the centre solid before attacking.'}},
+{white:'Paul Morphy',black:'Duke of Brunswick & Count Isouard',title:'Morphy’s Opera Game (1858): development wins',moves:'e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4 Nf6 Qb3 Qe7 Nc3 c6 Bg5 b5 Nxb5 cxb5 Bxb5+ Nbd7 O-O-O Rd8 Rxd7 Rxd7 Rd1 Qe6 Bxd7+ Nxd7 Qb8+ Nxb8 Rd8#',
  notes:{0:'Watch how White brings a new piece into play with almost every move.',6:'Black pins early and soon has to give up the bishop.',13:'Qb3 attacks f7 and b7 at once.',19:'A knight sacrifice opens lines against the uncastled king.',23:'Castling long brings the rook straight to the open file.',31:'The queen sacrifice forces the knight away from d8.',33:'Mate with the last two pieces. Activity beat material.'}},
-{title:'Lucena position: build a bridge',fen:'6K1/4k1P1/8/8/8/8/7r/5R2 w - - 0 1',moves:'Re1+ Kd7 Re4 Rh1 Kf7 Rf1+ Kg6 Rg1+ Kf6 Rf1+ Kg5 Rg1+ Rg4',
+{white:'Attacker (wins)',black:'Defender',title:'Lucena position: build a bridge',fen:'6K1/4k1P1/8/8/8/8/7r/5R2 w - - 0 1',moves:'Re1+ Kd7 Re4 Rh1 Kf7 Rf1+ Kg6 Rg1+ Kf6 Rf1+ Kg5 Rg1+ Rg4',
  notes:{0:'White wants to promote, but the king must leave g8 without being checked forever.',1:'First push the black king one file further away.',3:'The key move: the rook goes to the fourth rank to prepare the bridge.',13:'The bridge is built: the rook blocks the check and the pawn will queen.'}},
-{title:'Philidor position: hold the draw',fen:'4k3/1R6/r7/3KP3/8/8/8/8 b - - 0 1',moves:'Rg6 e6 Rg1 Kd6 Rd1+ Ke5 Re1+',
+{white:'Attacker',black:'Defender (draws)',title:'Philidor position: hold the draw',fen:'4k3/1R6/r7/3KP3/8/8/8/8 b - - 0 1',moves:'Rg6 e6 Rg1 Kd6 Rd1+ Ke5 Re1+',
  notes:{0:'Black keeps the rook on the sixth rank so the white king cannot advance.',2:'Once the pawn steps to the sixth rank, it no longer shelters its king.',3:'Now the rook goes far behind.',7:'Checks from behind never run out: the position is a draw.'}}];
 let view=null,lesson=null;
 const nav=document.createElement('div'),note=document.createElement('p');nav.id='moves-nav';note.id='lesson-note';
@@ -5410,7 +5418,8 @@ function paint(){
     if(last&&(q.dataset.sq===last.from||q.dataset.sq===last.to))q.classList.add('last');
     q.innerHTML=x?'<svg class="piece-'+(x.color==='w'?'white':'black')+'" data-piece-color="'+x.color+'" viewBox="0 0 45 45" aria-hidden="true">'+P[x.type]+BASE+'</svg>':''});
   B.style.pointerEvents='none';
-  if(lesson){const k=Object.keys(lesson.notes).map(Number).filter(k=>k<=view).pop();
+  if(lesson){$('top').children[0].textContent='Black: '+lesson.black;$('bot').children[0].textContent='White: '+lesson.white;$('top').children[1].textContent=$('bot').children[1].textContent='';
+    const k=Object.keys(lesson.notes).map(Number).filter(k=>k<=view).pop();
     note.style.display='block';note.textContent=lesson.title+' · move '+view+'/'+total()+' — '+lesson.notes[k]+' (Press Start game to leave the lesson.)'}
 }
 const base=draw;draw=function(){base();paint()};
@@ -5431,10 +5440,132 @@ LESSONS.slice().reverse().forEach(l=>{
   const card=document.createElement('article');card.className='hub-card';
   const b=document.createElement('b');b.textContent=l.title;const open=document.createElement('button');open.type='button';open.className='act';open.textContent='Study';
   open.onclick=()=>{document.getElementById('new').onclick();document.querySelector('.side-nav a[data-nav="play"]').click();
-    lesson={...l,list:l.moves.split(' ')};view=0;draw();document.getElementById('board').scrollIntoView({block:'center'})};
+    me='w';lesson={...l,list:l.moves.split(' ')};view=0;draw();document.getElementById('board').scrollIntoView({block:'center'})};
   card.append(b,open);grid.prepend(card)});
 window.__lessons=LESSONS;
 })();
 </script>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+body,button,select,input,h1,h2,h3{font-family:Nunito,system-ui,sans-serif!important}
+.brandlogo,.brandtag{display:none!important}
+.brandmark{display:flex;align-items:center;gap:10px;text-decoration:none;color:#fff!important;font-weight:900;font-size:1.8rem}
+.brandmark i{width:28px;height:28px;border-radius:6px;background:conic-gradient(#3b8cf0 25%,#fff 0 50%,#3b8cf0 0 75%,#fff 0)}
+#board button{background:#dee3e6}#board button.d{background:#4b7399}
+#board button.last,#board button.s{background:#f6f682!important}#board button.d.last,#board button.d.s{background:#b9ca43!important}
+#playbar #go,#online-play #mk{background:#2f7de1!important;border-bottom-color:#1b56a3!important}
+#drag{width:var(--sq,48px)!important;height:var(--sq,48px)!important;margin:calc(var(--sq,48px)/-2)!important}
+#playbar{flex-wrap:wrap}@media(min-width:901px){#playbar #go{width:100%!important;flex:1 0 100%}}
+#log{display:none}#log.open{display:block}
+@media(min-width:901px){.board-column,#moves-nav,.pl,.board-tools{max-width:640px!important}
+#board{width:min(100%,max(440px,calc(100vh - 300px)))!important;max-width:640px!important}}
+</style>
+<script>
+(()=>{
+const mark=document.querySelector('.brandmark');mark.insertAdjacentHTML('beforeend','<i></i><span>SoroChess</span>');
+addEventListener('pointerdown',()=>{const q=B.querySelector('[data-sq]');if(q)document.documentElement.style.setProperty('--sq',q.offsetWidth*.88+'px')},true);
+const log=document.getElementById('log'),pgn=document.createElement('button');pgn.type='button';pgn.className='act';pgn.textContent='Show PGN';
+pgn.onclick=()=>{pgn.textContent=log.classList.toggle('open')?'Hide PGN':'Show PGN'};
+document.querySelector('.board-tools').append(pgn);
+const bar=document.getElementById('playbar'),wide=matchMedia('(min-width:901px)');
+const place=()=>document.querySelector(wide.matches?'.control-column':'.board-column').prepend(bar);
+wide.addEventListener('change',place);place();
+})();
+</script>
+<style>
+#rush-open{width:100%;min-height:48px;margin:0 0 10px;font:900 1rem Nunito,sans-serif;color:#2b1a00;background:linear-gradient(#ffe169,#ffb52e);border:0;border-bottom:4px solid #b57a12;border-radius:10px;cursor:pointer}
+#rush{width:min(520px,96vw);max-height:96vh;padding:14px;background:#262421;color:#fff;border:1px solid #45423e;border-radius:14px;text-align:center}
+#rush::backdrop{background:#000c}
+#rush-board{display:grid;grid-template-columns:repeat(8,1fr);width:min(100%,58vh);margin:8px auto;aspect-ratio:1}
+#rush-board button{all:unset;aspect-ratio:1;display:grid;place-items:center;cursor:pointer;background:#dee3e6}
+#rush-board button.d{background:#4b7399}#rush-board button.s{background:#f6f682}
+#rush-board svg{width:88%;height:88%;margin:0;stroke:#161a17;stroke-width:1.7}
+#rush-board .piece-white{fill:#fff}#rush-board .piece-black{fill:#222}
+#rush-bar{font:900 1.3rem ui-monospace,monospace}#rush ol{text-align:start}
+</style>
+<dialog id="rush" aria-label="2-minute puzzle challenge">
+<h2>⚡ 2-minute challenge</h2><p>Solve as many as you can. They get harder. 3 mistakes end the run.</p>
+<div id="rush-bar" aria-live="polite"></div><div id="rush-board"></div><p id="rush-msg" aria-live="polite"></p>
+<button class="act" type="button" id="rush-start">Start</button>
+<h3 id="rush-week"></h3><ol id="rush-top"></ol>
+<form method="dialog"><button class="act">Close</button></form>
+</dialog>
+<script>
+(()=>{
+const DATA=[["bn5r/1r2b1p1/pppp1p1p/4kP1P/PPP1P2N/B1P5/8/K6B w - - 2 39","h4g6",1],["5b2/4k1p1/1pp5/p6P/P2R4/3b4/1P2p1P1/2K5 b - - 1 55","e2e1q",1],["1r4r1/8/5p2/6pp/P1K1k3/NPp1P3/3P4/R1B5 b - - 4 55","g8c8",1],["bn3b1r/1r2p1p1/ppp2p1p/4kP1P/PPP1P2N/B1PR4/8/1K5B w - - 3 37","h4g6",1],["3k4/3p2Q1/2p1pp2/P1P3p1/1P5n/7p/KBq5/3R4 w - - 1 42","g7d7",1],["7r/1Q6/ppp4p/3pk1p1/PP4P1/4P1K1/7P/R7 w - - 3 46","b7e7",1],["r4bnr/p1p3k1/1p2ppp1/2p4p/2N2P1K/1PPP4/7P/2Bq4 b - - 1 38","d1g4",1],["1n3b1r/2r1p1k1/pp4pp/4P3/6P1/1P3b1P/3P1P2/BN3K2 b - - 0 29","c7c1",1],["3R4/5p2/p1bp3k/5P1p/2P1p2P/2P1K2B/4P3/6Q1 w - - 1 41","d8h8",1],["8/rkP5/5R2/8/pPRPP1P1/5P2/1K6/4N3 w - - 3 60","c7c8q",1],["1Qb1kbnr/3ppp1p/1p6/p1p3p1/1q6/3BP2P/PPPP1PP1/RNB1NRK1 w k - 0 10","b8c8",1],["3B1bn1/rp1b1p1r/p1kpp1p1/3p3p/1P1P4/1NP1P3/P5PP/RNQ1KBR1 w Q - 3 22","b3a5",1],["rnb1kb2/1pQ1ppp1/p2p4/2pn2p1/2P1P3/1P3P2/P2P2R1/RNB1KB2 w Qq - 1 13","c7c8",1],["2Q3n1/4pk1r/p2p1p1p/8/2P1PPR1/P1b4N/P3K1P1/2B2B2 w - - 0 24","c8g8",1],["1k4nr/4bp1n/3p2p1/2p1p2p/2PPP3/1PK5/BP2q2P/1N2B3 b - - 3 48","e5d4",1],["1Q6/8/1Pk2B2/2p1p1p1/2P3P1/NK1PP1P1/8/R7 w - - 0 46","b8c7",1],["r4bnr/3Q2pp/3p1k2/p1p1pP2/b7/N1PP2P1/PP3P1P/R1B1KR2 w Q - 0 22","d7e6",1],["N1bk2nr/pp1p1p1p/6p1/P1n5/6P1/4P2P/1PPK4/R1B2q2 b - - 5 18","c5e4",1],["8/8/pp2N3/2Pk1P2/P5Bp/NP5P/4R3/R4K2 w - - 1 41","g4f3",1],["6r1/1Q6/ppp4p/3pk1p1/PP4P1/1n2P3/5K1P/3R3R w - - 1 43","b7e7",1],["4k1n1/1Q6/3R2Pr/P5p1/2Pb3p/5p1P/N4P2/2K5 w - - 7 52","b7f7",1],["q4bn1/rbprp3/pp4N1/1k3p2/8/P1Q5/R1PPP1PP/2B1KB1R w - - 1 27","a3a4",1],["4r3/1b1k1p1p/np1ppP2/p7/P2P2p1/1P5q/8/RQR3K1 b - - 3 41","h3g2",1],["4kb1r/8/pnqp2pp/1p2pp1q/1PP5/P1NP2K1/8/R7 b - - 1 35","c6f3",1],["1kb5/2n1p2p/3p4/rp4P1/4P2P/P4P2/7K/4q1NR b - - 0 34","e1f2",1],["3r4/1b1pk3/np5K/8/p1p2p2/1P3P1P/8/6rB b - - 0 48","d8h8",1],["4kb1r/8/pnqp2pp/1p2pp2/1PP5/P1NP1q2/7K/R7 b - - 3 36","f3g2",1],["1rb3nr/1p1p2kp/p3p2b/P1p1N1p1/R5P1/2PPPQPB/1P1K4/1NB3R1 w - - 0 21","f3f7",1],["r1bq1bnr/ppp1p1p1/2kp3p/5Q2/PnP4P/4P3/3P1PP1/RNB1KBNR w KQ - 1 9","f5b5",1],["2b4r/ppNp1k2/2n1p3/P1p4p/2P2K1b/1P3P1P/6P1/n3qBR1 b - - 2 26","e1e5",1],["2r5/4p2p/8/1q6/5k1P/8/8/K7 b - - 4 54","c8a8",1],["1k6/8/BpQN1p1r/p2p1P2/P2P1P1N/1P4PP/1R6/1K3R2 w - - 0 47","c6b7",1],["1kb5/2n1p2p/3p4/1p2P1P1/7P/r4P2/7K/4q1NR b - - 0 35","e1f2",1],["rn3R2/2p1n2k/6p1/p6p/1p1b4/P5Pb/KBqN3P/8 b - - 1 39","c2b2",1],["rn6/2p1n2k/6p1/p4R1p/1p1b4/P5Pb/KB1q3P/8 b - - 1 40","d2b2",1],["4k2r/p3p1bp/b4p2/3p3p/p7/2r5/4q3/7K b k - 6 44","c3c1",1],["2b4r/ppNp1k2/2n1p3/P1p4p/2P1K2b/1P3P1P/3q2P1/n4BR1 b - - 0 25","d2d4",1],["r2qkb1r/1bp1p1p1/ppnp4/5QN1/2BP3P/N3P2R/PPP2PP1/R1B1K3 w Q - 1 16","c4f7",1],["4k2r/p3p1bp/b4p2/3p3p/p5q1/2r5/7K/8 b k - 4 43","c3h3",1],["r2r4/4p1kp/p1P5/1P2p3/B1b5/P1b2N1P/5qPB/2K3R1 b - - 0 32","f2b2",1],["4kb2/6p1/2p1K3/1q5P/R5P1/8/1P6/8 w - - 3 66","a4a8",2],["2r2b1r/n3pp1p/1ppp2p1/p1kP3n/b1P2P1P/P3K3/NP1NP1P1/R1B2BR1 w - - 0 27","b2b4",2],["r7/2PR4/k2p1p2/1p6/PP2P3/3K1P2/2RP2P1/4N3 w - - 0 52","c2c6",2],["2b3n1/r5R1/1kp1p3/p2p1p1p/P2P1P1P/8/4P1P1/2R2BK1 w - - 7 43","c1b1",2],["5b2/2p3p1/6np/rPk4N/P7/K6P/5r2/3R4 b - - 1 45","c5c4",2],["7Q/1pk2N2/5p2/p1p5/P1P1p1P1/1P6/4K3/8 w - - 1 42","h8d8",2],["4rb1r/n4p1p/2ppp3/1p5p/bNk1NP1P/P3PK2/6B1/R1B3R1 w - - 0 35","g2f1",2],["3Q4/2p2p2/1p4p1/p7/P1k5/2N4p/1P3P1P/6K1 w - - 6 41","d8d5",2],["5bn1/rp1b1p1r/pk1pp1p1/3p3p/1P1P3B/1NP1P3/P5PP/RNQ1KBR1 w Q - 1 21","h4d8",2],["rn1b2n1/p1p2k2/7p/3p1p2/1P3P2/Q1Bq1B1P/P5P1/RNK1R3 w - - 6 38","f3h5",2],["N1bk2nr/pp1p1p1p/6p1/P1n5/6P1/4P2P/1PP3q1/R1BK4 b - - 3 17","g2f1",2],["8/1B1p1p1r/7p/p3k1p1/P5P1/1P3K1P/2Q2P2/1NR5 w - - 0 41","c2f5",2],["r1b2Q2/3k1p2/p2p4/Npp1p2p/4P3/2PP1PP1/PP1N3P/R1B1KBR1 w Q - 0 20","f8f7",2],["r1b4r/1ppk1p1p/pb4pP/3Pp3/PP6/8/2PP3q/RNB1KB2 b - - 0 24","h2f2",2],["1r3k2/bpr1n3/4p1pP/3p1p2/5P2/p2PP1P1/7K/4r3 b - - 1 63","c7c2",2],["q4bn1/rbprp3/pp4N1/5p2/k2P1Q2/P7/R1P1P1PP/2B1KB1R w - - 1 30","d4d5",2],["1Q4n1/3pp1kr/p4p1p/8/2P1PP1R/P1b4N/P3K1P1/2B2B2 w - - 1 22","h4g4",2],["rB6/1k6/p5Q1/K1P5/3PnN2/1P3PP1/4P3/5B2 w - - 3 40","g6b6",2],["1nbq1bnr/2p1p1p1/p3k2p/p6Q/3pP3/P5P1/1PPP1P1P/RNB1K2R w KQ - 4 11","h5f5",2],["8/8/p7/2kpQP2/8/P1PP1PPB/RP1N3P/2B1K2R w - - 0 35","e5c7",2],["r1b1k2r/1pp2p1p/pb4p1/3Pp3/PP6/3K4/q2PB3/3N4 b - - 3 32","c8f5",2],["1Q6/3k4/rppp3R/p3p3/P1P5/3PKP2/1P2R3/2N5 w - - 1 35","b8b7",2],["8/1b4k1/3ppp1p/2p5/r3P3/3P3q/5R2/6K1 b - - 5 46","a4a1",2],["r5r1/1k5p/4Q1p1/pK3p2/P1P2PP1/8/1B4P1/1R6 w - - 1 36","e6d7",2],["6B1/N7/1p3b1p/p2Q4/P2p1Pk1/1P5p/2PBP2P/6KR w - - 0 42","g8e6",2],["r3nb2/ppp1pr2/6pp/P1kp4/1nP4P/4P2P/3PKP1q/RNB2B2 b - - 6 22","h2f2",2],["3k3r/5p2/6p1/1p4Pp/4P2P/4q2N/1b6/7K b - - 1 51","e3h3",2],["8/r6k/5Q2/P7/2PR3p/7P/N4P2/3K4 w - - 1 60","d4h4",2],["rk4r1/4Q2p/4p1p1/pK3p2/P1P2PP1/8/1B4P1/1R6 w - - 1 34","b2e5",2],["8/pB1p1p1r/4k2p/6p1/P5P1/1PQ2K1P/5P2/1NR5 w - - 6 39","c1e1",2],["rn1qkbn1/pp1bp3/2ppr3/5Q1p/1PP5/3PP2P/P2N1PPN/1RB1KR2 w - - 1 18","f5h5",2],["3k4/8/1p2P3/1P1P3p/P4p1P/K4Pp1/2R3B1/8 w - - 3 57","d5d6",2],["r1k2bnr/3n3p/pB1pp3/1p4Q1/3p4/Pb3N2/1P1K2PP/5BR1 w - - 4 24","g5d8",2],["8/2kp4/Q5pr/p1p4p/4R3/1P2N3/3K4/8 w - - 1 42","e3d5",2],["7n/4B3/p1p5/p2p1B1k/3P4/5K2/3N2NP/6R1 w - - 0 48","g2f4",2],["rnk2bnr/7p/pB1pp3/1p4Q1/3p4/Pb3N2/1P1K2PP/5B1R w - - 2 23","g5d8",2],["r7/1b4k1/3ppp1p/2p5/P4K2/3PP2P/3R4/q7 b - - 0 41","a1e5",2],["5R2/8/3p4/1P2p3/1P2P2k/3P4/4B2K/8 w - - 2 58","f8f5",2],["1n6/r7/ppkp1q2/P5bp/1pP1p3/1P2P1P1/R2Pb2K/1NB4R b - - 0 41","f6f2",2],["4k3/pp6/6p1/2n4p/2P3pK/8/8/6r1 b - - 4 65","c5e4",2],["3r4/3b2kp/q1pbpn2/5p2/3P4/4P1P1/5P2/3K3R b - - 1 39","a6d3",2],["1k6/7r/npQN1p1B/p2p1P2/P2P1P1N/1P4PP/1R2B3/1K3R2 w - - 1 46","c6c8",2],["7k/3Q4/1P4p1/3pp1P1/5p2/2p2P2/2n4P/5BK1 w - - 2 62","b6b7",2],["7k/3Q4/1P4p1/3pp1P1/5p2/2p2P2/2n4P/5BK1 w - - 8 65","b6b7",2],["8/1p6/3p4/k3p3/p7/Pn2BQ1P/1P3PP1/1N1K2NR w - - 1 35","f3b7",2],["7k/8/8/p3p1Q1/P1p1P3/5PP1/RPPP2N1/2BQK1N1 w - - 9 31","f3f4",2],["rk6/8/p7/K1P5/3PQN2/1P3PP1/4P3/5B2 w - - 0 41","a5b6",2],["4r3/1bk2p1p/np1ppb2/p3P2p/P2P2P1/RPq4P/8/1Q2RK2 b - - 0 37","c3f3",2],["7k/8/6Q1/p3p3/P1p1P3/5PP1/RPPP2N1/2BQK1N1 w - - 3 28","f3f4",2],["r7/8/2np1B2/p1p5/P5k1/1PK1P3/2B2PPP/RN2R3 w - - 0 49","c2g6",2],["8/8/5BP1/pPQB4/5P2/8/PP1K3k/1N6 w - - 3 55","c5f2",2],["r4bnr/p1p3k1/1p2ppp1/2pq3p/5P1K/NPPP4/1B5P/3R4 b - - 1 36","d5g2",2],["8/1p6/3p4/k3p3/p7/P3BQ2/1P3PPP/nN1K2NR w - - 8 34","f3b7",2],["8/5p1k/p1bR4/5P1p/2P1p2P/2P1K2B/4P3/6Q1 w - - 1 42","f5f6",2],["8/8/p7/2p2P2/P2k1NBp/NP5P/4R3/1R3K2 w - - 2 43","b1c1",2],["rn6/3p4/p1p4n/B5k1/P2Q4/1P1BP3/2K2PPP/RN5R w - - 15 32","a5d8",2],["1r3bn1/p1p3p1/1pkp4/6q1/PnPP4/1K2P2b/7R/2r5 b - - 1 29","g5e3",2],["2k4r/2q2p2/6p1/1p4Pp/7P/8/8/bK6 b - - 13 63","c7c3",2],["6kr/4Q3/3p3p/1Np1pP1p/8/2PP2P1/PP3P1P/R3KR2 w Q - 0 30","f5f6",2],["8/5B2/p2B3k/p2N4/3p4/5K2/3N3P/6R1 w - - 2 54","d5f6",2]];
+const $$=id=>document.getElementById(id),box=$$('rush'),board=$$('rush-board');
+let c,p,list,index,score,strikes,end,timer=null,sel=null,locked=true,left;
+const user=()=>{try{return firebase.apps.length?firebase.auth().currentUser:null}catch(e){return null}};
+// A week starts on Saturday 00:00 UTC.
+function week(){const d=new Date();d.setUTCHours(0,0,0,0);d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+1)%7);return d}
+const scores=()=>firebase.firestore().collection('puzzleRush').doc(week().toISOString().slice(0,10)).collection('scores');
+async function leaderboard(){
+  const days=Math.ceil((week().getTime()+7*864e5-Date.now())/864e5);
+  $$('rush-week').textContent='This week’s top 5 · resets Saturday ('+days+(days===1?' day':' days')+' left)';
+  const top=$$('rush-top');top.textContent='';
+  const line=t=>{const li=document.createElement('li');li.textContent=t;top.append(li)};
+  try{const q=await scores().orderBy('score','desc').limit(5).get();q.forEach(d=>line(d.data().name+' — '+d.data().score));if(q.empty)line('No scores yet.')}
+  catch(e){line('Leaderboard unavailable right now.')}
+}
+async function save(){
+  const u=user();if(!u)return ' Sign in to appear on the leaderboard.';
+  try{const ref=scores().doc(u.uid),old=await ref.get();
+    if(!old.exists||score>old.data().score)await ref.set({name:(u.displayName||'Player').split(' ')[0].slice(0,30),score});
+    await leaderboard();return ' Score saved.'}
+  catch(e){return ' Your score could not be saved.'}
+}
+function render(){
+  board.textContent='';const white=p[0].split(' ')[1]==='w';
+  for(let i=0;i<64;i++){
+    const f=white?i%8:7-i%8,r=white?8-(i>>3):(i>>3)+1,q='abcdefgh'[f]+r,x=c.get(q),b=document.createElement('button');
+    b.type='button';b.dataset.q=q;b.setAttribute('aria-label',q+(x?' '+(x.color==='w'?'white ':'black ')+x.type:''));
+    b.className=((f+r)%2?'d':'')+(sel===q?' s':'');
+    if(x)b.innerHTML='<svg class="piece-'+(x.color==='w'?'white':'black')+'" viewBox="0 0 45 45">'+P[x.type]+BASE+'</svg>';
+    b.onclick=()=>tap(q);board.append(b);
+  }
+}
+const bar=()=>{$$('rush-bar').textContent='⏱ '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+'  ✔ '+score+'  ✖ '+strikes+'/3'};
+function load(){
+  p=list[index];c=new Chess(p[0]);sel=null;locked=false;render();
+  $$('rush-msg').textContent=(c.turn()==='w'?'White':'Black')+' to move: mate in '+p[2]+'.';
+}
+function next(){index++;if(index>=list.length)finish();else load()}
+function tap(q){
+  if(locked)return;const x=c.get(q);
+  if(x&&x.color===c.turn()){sel=q;render();return}
+  if(!sel)return;
+  const m=c.move({from:sel,to:q,promotion:'q'});sel=null;if(!m){render();return}
+  render();
+  const first=c.history().length===1;
+  const right=c.in_checkmate()||(first&&p[2]===2&&m.from+m.to===p[1].slice(0,4)&&(!m.promotion||p[1][4]==='q'||!p[1][4]));
+  if(right&&!c.in_checkmate()){
+    locked=true;const run=timer;
+    setTimeout(()=>{if(run!==timer)return;const r=c.moves();c.move(r[Math.floor(Math.random()*r.length)]);render();locked=false;$$('rush-msg').textContent='Good! Now mate in 1.'},350);return;
+  }
+  locked=true;right?score++:strikes++;bar();$$('rush-msg').textContent=right?'Correct!':'Not the solution.';
+  const run=timer;setTimeout(()=>{if(run!==timer)return;strikes>=3?finish():next()},500);
+}
+function stop(){clearInterval(timer);timer=null;locked=true;$$('rush-start').hidden=false}
+async function finish(){
+  if(!timer)return;stop();$$('rush-start').textContent='Play again';
+  const text='Run over: '+score+' solved.';$$('rush-msg').textContent=text;
+  if(score){const saved=await save();if(!timer)$$('rush-msg').textContent=text+saved}
+}
+$$('rush-start').onclick=()=>{
+  stop();
+  // Random order inside each difficulty band, easiest band first.
+  const shuffle=a=>a.map(v=>[Math.random(),v]).sort((x,y)=>x[0]-y[0]).map(v=>v[1]);
+  list=[...shuffle(DATA.slice(0,15)),...shuffle(DATA.slice(15,40)),...shuffle(DATA.slice(40,70)),...shuffle(DATA.slice(70))];
+  index=score=strikes=0;left=120;end=Date.now()+120000;$$('rush-start').hidden=true;
+  timer=setInterval(()=>{left=Math.max(0,Math.ceil((end-Date.now())/1000));bar();if(!left)finish()},200);
+  bar();load();
+};
+box.addEventListener('close',stop);
+const open=document.createElement('button');open.type='button';open.id='rush-open';open.textContent='⚡ 2-minute puzzle challenge';
+open.onclick=()=>{box.showModal();leaderboard()};
+document.querySelector('.control-column').prepend(open);
+})();
+</script>
+<script src="js/features.js"></script>
 </body>
 </html>
