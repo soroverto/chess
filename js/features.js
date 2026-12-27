@@ -4,6 +4,9 @@
    2) Sound engine built on the Web Audio API (no audio files needed)
    3) Live evaluation bar driven by Stockfish, with a material-count fallback
    4) Engine file check, so a missing Stockfish file is reported clearly
+   5) Chess.com-style colours for the game-review summary and graph
+   6) Flags and an experimental rating on the player rows
+   7) A compact, fixed right-hand menu with pop-out lists
 
    This file only reads the game's globals (g, me, res, draw, SF_BASE,
    reviewEngine, initStockfish ...) and wraps draw(); it does not edit the
@@ -20,7 +23,7 @@
      1. Preferences
      ------------------------------------------------------------------ */
   var PREFS_KEY = 'sorochess.prefs.v1';
-  var prefs = { theme: 'soro', sound: true, volume: 0.6, evalbar: true };
+  var prefs = { theme: 'soro', sound: true, volume: 0.6, evalbar: true, country: 'MA' };
 
   try {
     var saved = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
@@ -34,6 +37,28 @@
   function savePrefs() {
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) { /* ignore */ }
   }
+
+  var FLAGS = {
+    MA: { name: 'Morocco', svg: '<rect width="30" height="20" fill="#c1272d"/><path d="M15 5 L17.94 14.05 L10.24 8.45 L19.76 8.45 L12.06 14.05 Z" fill="none" stroke="#006233" stroke-width="1.1"/>' },
+    UA: { name: 'Ukraine', svg: '<rect width="30" height="10" fill="#0057b7"/><rect y="10" width="30" height="10" fill="#ffd700"/>' },
+    FR: { name: 'France', svg: '<rect width="10" height="20" fill="#0055a4"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ef4135"/>' },
+    DE: { name: 'Germany', svg: '<rect width="30" height="7" fill="#000"/><rect y="7" width="30" height="6.5" fill="#dd0000"/><rect y="13.5" width="30" height="6.5" fill="#ffce00"/>' },
+    ES: { name: 'Spain', svg: '<rect width="30" height="20" fill="#aa151b"/><rect y="5" width="30" height="10" fill="#f1bf00"/>' },
+    IT: { name: 'Italy', svg: '<rect width="10" height="20" fill="#009246"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ce2b37"/>' },
+    JP: { name: 'Japan', svg: '<rect width="30" height="20" fill="#fff"/><circle cx="15" cy="10" r="6" fill="#bc002d"/>' },
+    PL: { name: 'Poland', svg: '<rect width="30" height="10" fill="#fff"/><rect y="10" width="30" height="10" fill="#dc143c"/>' }
+  };
+
+  var BOT_COUNTRY = {
+    'Little Koko': 'JP',
+    'Teacher Salma': 'MA',
+    'Engineer Adam': 'FR',
+    'Guard Omar': 'ES',
+    'Ninja Lina': 'IT',
+    'Captain Zed': 'UA',
+    'Genius Nova': 'DE',
+    'Titan Max': 'PL'
+  };
 
   /* ------------------------------------------------------------------
      Layout: wrap the board so the evaluation bar sits beside it
@@ -188,13 +213,17 @@
     return 'move';
   }
 
+  /* 1 = the player won, 0 = lost, 0.5 = draw (resignation, time-out, mate or draw). */
+  function userScore() {
+    if (typeof res !== 'undefined' && res) { return res === 'd' ? 0.5 : (res === me ? 1 : 0); }
+    if (typeof flag !== 'undefined' && flag) { return flag === me ? 0 : 1; }
+    if (g.in_checkmate()) { return g.turn() === me ? 0 : 1; }
+    return 0.5;
+  }
+
   function outcomeSound() {
-    if (typeof res !== 'undefined' && res) {
-      if (res === 'd') { return 'draw'; }
-      return res === me ? 'win' : 'lose';
-    }
-    if (g.in_checkmate()) { return g.turn() === me ? 'lose' : 'win'; }
-    return 'draw';
+    var sc = userScore();
+    return sc === 1 ? 'win' : sc === 0 ? 'lose' : 'draw';
   }
 
   /* ------------------------------------------------------------------
@@ -356,6 +385,7 @@
     var len = hist.length;
     var movePlayed = false;
     var inPuzzle = (typeof puzzleMode !== 'undefined') && !!puzzleMode;
+    var inReview = (typeof rv !== 'undefined') && !!rv;
 
     if (len === lastLen + 1) {
       Sound.play(moveSound(hist[len - 1]));
@@ -363,11 +393,15 @@
     }
     lastLen = len;
 
-    var finished = g.game_over() || (typeof res !== 'undefined' && !!res);
-    if (finished && !inPuzzle) {
-      var key = hist.map(function (h) { return h.san; }).join(' ') + '|' + (typeof res !== 'undefined' && res ? res : '');
+    var timedOut = (typeof flag !== 'undefined') && !!flag;
+    var resigned = (typeof res !== 'undefined') && !!res;
+    var finished = g.game_over() || resigned || timedOut;
+
+    if (finished && !inPuzzle && !inReview) {
+      var key = hist.map(function (h) { return h.san; }).join(' ') + '|' + (resigned ? res : '') + '|' + (timedOut ? flag : '');
       if (key !== endKey) {
         endKey = key;
+        recordRating(key, len);
         setTimeout(function () { Sound.play(outcomeSound()); }, movePlayed ? 350 : 0);
       }
     } else if (!finished) {
@@ -446,6 +480,11 @@
       '<label for="pref-volume">Volume <input type="range" id="pref-volume" min="0" max="100" step="5"></label>' +
       '<label for="pref-eval"><input type="checkbox" id="pref-eval"> Evaluation bar</label>' +
     '</div>' +
+    '<div class="row">' +
+      '<label for="pref-country">Your flag' +
+        '<select id="pref-country">' + countryOptions() + '</select>' +
+      '</label>' +
+    '</div>' +
     '<p id="engine-status" role="status"></p>';
 
   var tools = document.querySelector('.board-tools');
@@ -456,6 +495,7 @@
   $('pref-sound').checked = prefs.sound;
   $('pref-volume').value = String(Math.round(prefs.volume * 100));
   $('pref-eval').checked = prefs.evalbar;
+  $('pref-country').value = prefs.country;
 
   $('pref-theme').addEventListener('change', function (e) { prefs.theme = e.target.value; savePrefs(); applyPrefs(); });
   $('pref-sound').addEventListener('change', function (e) {
@@ -468,6 +508,11 @@
     savePrefs();
   });
   $('pref-volume').addEventListener('change', function () { Sound.play('capture'); });
+  $('pref-country').addEventListener('change', function (e) {
+    prefs.country = e.target.value;
+    savePrefs();
+    if (typeof clocks === 'function') { clocks(); }
+  });
   $('pref-eval').addEventListener('change', function (e) {
     prefs.evalbar = e.target.checked;
     savePrefs();
@@ -476,8 +521,387 @@
     else { evalState.pending = null; stopEngine(); }
   });
 
+
+  /* ------------------------------------------------------------------
+     5. Game review makeover (Chess.com-style colours)
+     Runs after the game's own showReview() has built the panel, then
+     restyles the summary table and the evaluation graph.
+     ------------------------------------------------------------------ */
+  var TAG_STYLE = {
+    Best:       { color: '#81b64c', icon: '\u2605', ink: '#ffffff' },
+    Good:       { color: '#96af8b', icon: '\u2713', ink: '#ffffff' },
+    Book:       { color: '#a88865', icon: '\uD83D\uDCD6', ink: '#ffffff' },
+    Inaccuracy: { color: '#f7c631', icon: '?!', ink: '#3b2f00' },
+    Mistake:    { color: '#e58f2a', icon: '?', ink: '#ffffff' },
+    Miss:       { color: '#ff7769', icon: '\u2715', ink: '#ffffff' },
+    Blunder:    { color: '#ca3431', icon: '??', ink: '#ffffff' }
+  };
+  var GRAPH_DOTS = ['Blunder', 'Mistake', 'Miss', 'Inaccuracy'];
+
+  function makeEl(tag, cls, text) {
+    var el = document.createElement(tag);
+    if (cls) { el.className = cls; }
+    if (text !== undefined) { el.textContent = text; }
+    return el;
+  }
+
+  function badge(name) {
+    var st = TAG_STYLE[name];
+    var b = makeEl('span', 'sc-badge', st ? st.icon : '');
+    if (st) { b.style.background = st.color; b.style.color = st.ink; }
+    return b;
+  }
+
+  function coachMessage(accuracy, blunders) {
+    var text;
+    if (accuracy >= 90) { text = 'Outstanding! You played almost like an engine.'; }
+    else if (accuracy >= 80) { text = 'Great game! You spotted your chances and used them.'; }
+    else if (accuracy >= 65) { text = 'A solid game. A few slips made the difference: check the dots on the graph.'; }
+    else { text = 'A tough one, but every game teaches something. The red dots show the key moments.'; }
+    if (blunders > 0) { text += ' You had ' + blunders + (blunders === 1 ? ' blunder.' : ' blunders.'); }
+    return text;
+  }
+
+  function userMistakeCount(tag) {
+    if (typeof rv === 'undefined' || !rv || !rv.moves) { return 0; }
+    var mine = me === 'w' ? 0 : 1;
+    return rv.moves.filter(function (m, i) { return i % 2 === mine && m.tag === tag; }).length;
+  }
+
+  function restyleSummary(rep) {
+    var table = rep.querySelector('table');
+    if (!table || table.dataset.styled) { return; }
+    var rows = [];
+    for (var i = 0; i < table.rows.length; i++) {
+      var cells = [];
+      for (var j = 0; j < table.rows[i].cells.length; j++) { cells.push(table.rows[i].cells[j].textContent); }
+      rows.push(cells);
+    }
+    if (rows.length < 2) { return; }
+
+    var vsPerson = (typeof online !== 'undefined') && !!online;
+    var imported = !!window.pgnNames;
+    var box = makeEl('div', 'sc-summary');
+    box.dataset.styled = '1';
+
+    var head = makeEl('div', 'sc-players');
+    var userAccuracy = 0;
+    [['w', 1, 'white'], ['b', 2, 'black']].forEach(function (p) {
+      var color = p[0];
+      var isUser = color === me;
+      var label = rows[0][p[1]];
+      var shown = (!isUser && !vsPerson && !imported) ? botName() : label.replace(/ \((White|Black)\)$/, '');
+      var card = makeEl('div', 'sc-player ' + p[2]);
+
+      var who = makeEl('span', 'sc-pname');
+      var country = imported ? '' : (isUser ? prefs.country : (vsPerson ? '' : (BOT_COUNTRY[shown] || '')));
+      if (country) { who.appendChild(flagEl(country)); }
+      who.appendChild(document.createTextNode(shown));
+      card.appendChild(who);
+
+      if (!imported) {
+        var ratingLine = makeEl('span', 'sc-prating');
+        if (isUser) {
+          ratingLine.textContent = String(ratingForDisplay());
+          if (lastRated && lastRated.delta !== 0) {
+            var d = makeEl('b', lastRated.delta > 0 ? 'sc-delta up' : 'sc-delta down', (lastRated.delta > 0 ? ' +' : ' ') + lastRated.delta);
+            ratingLine.appendChild(d);
+          }
+        } else if (!vsPerson) {
+          ratingLine.textContent = String(opponentRating());
+        }
+        if (ratingLine.textContent) { card.appendChild(ratingLine); }
+      }
+
+      var acc = makeEl('strong', 'sc-acc', rows[1][p[1]]);
+      card.appendChild(acc);
+      card.appendChild(makeEl('small', '', 'Accuracy'));
+      head.appendChild(card);
+      if (isUser) { userAccuracy = parseFloat(rows[1][p[1]]) || 0; }
+    });
+
+    var coach = makeEl('div', 'sc-coach');
+    coach.appendChild(makeEl('span', 'sc-coach-face', '\uD83C\uDF93'));
+    coach.appendChild(makeEl('p', 'sc-coach-bubble', coachMessage(userAccuracy, userMistakeCount('Blunder'))));
+    box.appendChild(coach);
+    box.appendChild(head);
+
+    var list = makeEl('div', 'sc-rows');
+    rows.slice(2).forEach(function (r) {
+      var st = TAG_STYLE[r[0]];
+      var row = makeEl('div', 'sc-row');
+      row.appendChild(makeEl('span', 'sc-label', r[0]));
+      [r[1], badge(r[0]), r[2]].forEach(function (cell, idx) {
+        if (idx === 1) { row.appendChild(cell); return; }
+        var n = makeEl('span', 'sc-count', cell);
+        if (st) { n.style.color = st.color; }
+        if (String(cell) === '0') { n.classList.add('zero'); }
+        row.appendChild(n);
+      });
+      list.appendChild(row);
+    });
+    box.appendChild(list);
+
+    table.parentNode.replaceChild(box, table);
+  }
+
+  function restyleGraph(rep) {
+    var svg = rep.querySelector('#graph');
+    if (!svg || svg.dataset.styled) { return; }
+    svg.dataset.styled = '1';
+
+    svg.insertAdjacentHTML('afterbegin',
+      '<defs>' +
+        '<linearGradient id="sc-bg" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0" stop-color="#3f7fbf"/><stop offset="1" stop-color="#27507f"/>' +
+        '</linearGradient>' +
+        '<linearGradient id="sc-white" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d7e6f4"/>' +
+        '</linearGradient>' +
+      '</defs>');
+    var rect = svg.querySelector('rect');
+    var area = svg.querySelector('polygon');
+    var mid = svg.querySelector('line');
+    if (rect) { rect.setAttribute('fill', 'url(#sc-bg)'); }
+    if (area) { area.setAttribute('fill', 'url(#sc-white)'); }
+    if (mid) { mid.setAttribute('stroke', '#ffd34d'); mid.setAttribute('stroke-dasharray', '4 3'); mid.setAttribute('opacity', '0.8'); }
+
+    /* Coloured dots for the moves that matter, drawn in HTML so they stay round. */
+    var holder = svg.parentNode;
+    holder.classList.add('sc-graph');
+    if (typeof rv === 'undefined' || !rv || !rv.moves || !rv.share) { return; }
+    var n = rv.moves.length;
+    rv.moves.forEach(function (m, i) {
+      if (GRAPH_DOTS.indexOf(m.tag) < 0) { return; }
+      var dot = makeEl('i', 'sc-dot');
+      dot.style.left = ((i + 1) / n * 100) + '%';
+      dot.style.top = ((1 - rv.share[i + 1]) * 100) + '%';
+      dot.style.background = TAG_STYLE[m.tag].color;
+      dot.title = m.san + ': ' + m.tag;
+      holder.appendChild(dot);
+    });
+  }
+
+  function restyleReview() {
+    var rep = $('rep');
+    if (!rep) { return; }
+    try { restyleSummary(rep); restyleGraph(rep); }
+    catch (e) { console.warn('SoroChess review makeover:', e); }
+  }
+
+  if (typeof showReview === 'function') {
+    var originalShowReview = window.showReview;
+    window.showReview = function () {
+      var out = originalShowReview.apply(this, arguments);
+      restyleReview();
+      return out;
+    };
+  }
+  window.SoroFeatures = { restyleReview: restyleReview };
+
+  /* A one second search per move gives a much sounder review than the 0.4 s default. */
+  var levelSelect = $('an-level');
+  if (levelSelect && levelSelect.querySelector('option[value="1000"]')) { levelSelect.value = '1000'; }
+
+
+  /* ------------------------------------------------------------------
+     6. Flags, experimental rating and player rows
+     Flags are drawn as small SVG pictures, because Windows cannot show
+     flag emoji. To change a bot's country, edit BOT_COUNTRY below.
+     ------------------------------------------------------------------ */
+  function countryOptions() {
+    var html = '<option value="">No flag</option>';
+    Object.keys(FLAGS).forEach(function (code) {
+      html += '<option value="' + code + '">' + FLAGS[code].name + '</option>';
+    });
+    return html;
+  }
+
+  function flagEl(code) {
+    var f = FLAGS[code];
+    var el = makeEl('i', 'sc-flag');   /* an <i>, so the row's span:before avatar rule does not apply */
+    if (f) {
+      el.title = f.name;
+      el.style.backgroundImage = 'url("data:image/svg+xml,' +
+        encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 20" preserveAspectRatio="none">' + f.svg + '</svg>') + '")';
+    }
+    return el;
+  }
+
+  /* An experimental Elo kept in this browser: it rises and falls after each game against the computer. */
+  var RATING_KEY = 'sorochess.rating.v1';
+  var START_RATING = 800;
+  var lastRated = null;   /* { prev, now, delta } for the game that just finished */
+
+  function readRating() {
+    try {
+      var r = JSON.parse(localStorage.getItem(RATING_KEY) || 'null');
+      if (r && typeof r.rating === 'number') { return r; }
+    } catch (e) { /* ignore */ }
+    return { rating: START_RATING, games: 0, last: '' };
+  }
+
+  function writeRating(r) {
+    try { localStorage.setItem(RATING_KEY, JSON.stringify(r)); } catch (e) { /* ignore */ }
+  }
+
+  function recordRating(key, plies) {
+    var vsComputer = (typeof online !== 'undefined') && !online;
+    var started = (typeof ready !== 'undefined') && ready;
+    if (!vsComputer || !started || plies < 2 || window.pgnNames) { return; }
+    var r = readRating();
+    if (r.last === key) { return; }
+    var oppElo = Number($('lv') && $('lv').value) || 1000;
+    var expected = 1 / (1 + Math.pow(10, (oppElo - r.rating) / 400));
+    var next = Math.max(100, Math.round(r.rating + 32 * (userScore() - expected)));
+    lastRated = { prev: r.rating, now: next, delta: next - r.rating };
+    writeRating({ rating: next, games: r.games + 1, last: key });
+  }
+
+  /* The rating the player had when the current (or just finished) game started. */
+  function ratingForDisplay() {
+    var inReview = (typeof rv !== 'undefined') && !!rv;
+    if (lastRated && (endKey || inReview)) { return lastRated.prev; }
+    return readRating().rating;
+  }
+
+  function botName() {
+    return (typeof botLabel === 'function') ? botLabel() : 'Soro Classic';
+  }
+
+  function opponentRating() {
+    return Number($('lv') && $('lv').value) || null;
+  }
+
+  function decorateRow(id, color) {
+    var row = $(id);
+    var span = row && row.children[0];
+    if (!span) { return; }
+    var name = span.textContent;
+    if (/^(White|Black): /.test(name) || !name) { return; }
+    var vsPerson = (typeof online !== 'undefined') && !!online;
+    var country = '', rating = null;
+    if (color === me) { country = prefs.country; rating = ratingForDisplay(); }
+    else if (!vsPerson) { country = BOT_COUNTRY[name] || ''; rating = opponentRating(); }
+    span.textContent = '';
+    if (country) { span.appendChild(flagEl(country)); }
+    if (rating !== null) { span.appendChild(makeEl('em', 'sc-rating', '(' + rating + ')')); }
+    span.appendChild(document.createTextNode(name));
+  }
+
+  function decorateRows() {
+    try {
+      decorateRow('top', me === 'w' ? 'b' : 'w');
+      decorateRow('bot', me);
+    } catch (e) { console.warn('SoroChess rows:', e); }
+  }
+
+  if (typeof clocks === 'function') {
+    var originalClocks = window.clocks;
+    window.clocks = function () {
+      var out = originalClocks.apply(this, arguments);
+      decorateRows();
+      return out;
+    };
+  }
+
+  /* ------------------------------------------------------------------
+     7. Compact right-hand menu
+     Four groups (Play, Puzzles, Learn, Progress). Hover, focus or tap a
+     group to open its list beside the menu. The two puzzle challenge
+     buttons live inside the Puzzles list. The menu stays fixed while the
+     page scrolls, and the original links are moved, not copied, so
+     every existing click handler keeps working.
+     ------------------------------------------------------------------ */
+  var RAIL_GROUPS = [
+    { id: 'play',     label: 'Play',     icon: '\u265F',         acc: '#81b64c', items: ['play', 'online', 'bots'] },
+    { id: 'puzzles',  label: 'Puzzles',  icon: '\uD83E\uDDE9',   acc: '#f5a623', items: ['puzzle-day', 'puzzle-rush', 'puzzle-battle', 'custom-puzzles'], challenges: true },
+    { id: 'learn',    label: 'Learn',    icon: '\uD83C\uDF93',   acc: '#4f8fc4', items: ['lessons', 'coach', 'openings'] },
+    { id: 'progress', label: 'Progress', icon: '\uD83D\uDCCA',   acc: '#a66bd8', items: ['stats', 'review', 'history', 'tournaments', 'variants'] }
+  ];
+
+  function buildRail() {
+    var side = document.querySelector('.sidebar');
+    if (!side || side.querySelector('.sc-rail')) { return; }
+
+    var links = {};
+    Array.prototype.forEach.call(side.querySelectorAll('a[data-nav]'), function (a) { links[a.dataset.nav] = a; });
+
+    var rail = makeEl('div', 'sc-rail');
+    var brand = side.querySelector('.side-brand');
+    if (brand) { rail.appendChild(brand); }
+
+    RAIL_GROUPS.forEach(function (grp) {
+      var box = makeEl('div', 'sc-group');
+      box.style.setProperty('--acc', grp.acc);
+
+      var btn = makeEl('button', 'sc-gbtn');
+      btn.type = 'button';
+      btn.setAttribute('aria-haspopup', 'true');
+      btn.setAttribute('aria-expanded', 'false');
+      btn.appendChild(makeEl('span', 'sc-gicon', grp.icon));
+      btn.appendChild(makeEl('span', 'sc-glabel', grp.label));
+      btn.appendChild(makeEl('span', 'sc-gcaret', '\u2039'));
+
+      var fly = makeEl('div', 'sc-fly');
+      fly.appendChild(makeEl('p', 'sc-fly-title', grp.label));
+
+      if (grp.challenges) {
+        var ch = makeEl('div', 'sc-challenges');
+        [$('rush-open'), $('hp-open')].forEach(function (b) { if (b) { ch.appendChild(b); } });
+        if (ch.children.length) { fly.appendChild(ch); }
+      }
+
+      var list = makeEl('nav', 'side-nav sc-fly-list');
+      list.setAttribute('aria-label', grp.label);
+      grp.items.forEach(function (key) { if (links[key]) { list.appendChild(links[key]); } });
+      fly.appendChild(list);
+
+      box.appendChild(btn);
+      box.appendChild(fly);
+      rail.appendChild(box);
+    });
+
+    /* Hide the old menu content (kept in the page so nothing that points at it breaks). */
+    Array.prototype.forEach.call(side.children, function (c) { c.classList.add('sc-old'); });
+    side.insertBefore(rail, side.firstChild);
+
+    var groups = Array.prototype.slice.call(rail.querySelectorAll('.sc-group'));
+    function closeAll(except) {
+      groups.forEach(function (gr) {
+        if (gr !== except) {
+          gr.classList.remove('open');
+          gr.querySelector('.sc-gbtn').setAttribute('aria-expanded', 'false');
+        }
+      });
+    }
+    groups.forEach(function (gr) {
+      var btn = gr.querySelector('.sc-gbtn');
+      btn.addEventListener('click', function (e) {
+        var willOpen = !gr.classList.contains('open');
+        closeAll(gr);
+        gr.classList.toggle('open', willOpen);
+        btn.setAttribute('aria-expanded', String(willOpen));
+        e.stopPropagation();
+      });
+      gr.querySelector('.sc-fly').addEventListener('click', function (e) {
+        if (!e.target.closest('a, button')) { return; }
+        rail.classList.add('quiet');          /* stay closed until the pointer leaves */
+        setTimeout(function () {
+          closeAll();
+          if (document.activeElement && rail.contains(document.activeElement)) { document.activeElement.blur(); }
+        }, 0);
+      });
+    });
+    rail.addEventListener('mouseleave', function () { rail.classList.remove('quiet'); });
+    document.addEventListener('click', function (e) { if (!rail.contains(e.target)) { closeAll(); } });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeAll(); } });
+  }
+
   applyPrefs();
   syncOrientation();
   checkEngineFiles();
+  buildRail();
+  decorateRows();
   scheduleEval();
 })();
